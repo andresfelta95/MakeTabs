@@ -59,7 +59,7 @@ async def generate_tabs(
     )
     tab_gen = result.scalar_one_or_none()
 
-    CURRENT_ALGORITHM = "5.1.1"  # 5.1.1: 0-indexed Songsterr strings + capo honored in pitch
+    CURRENT_ALGORITHM = "5.2.0"  # 5.2.0: dotted notes no longer 1.5x too long; grace notes take no time
     needs_reprocess = (
         tab_gen is None
         or tab_gen.status == "failed"

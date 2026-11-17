@@ -34,7 +34,9 @@ import re
 
 from app.services.songsterr_client import SongsterrSong, SongsterrTrack
 from app.services.songsterr_to_tab import (
+    _beat_advance_quarters,
     _beat_duration_quarters,
+    _is_grace,
     _measure_quarters,
     _string_base,
 )
@@ -130,7 +132,9 @@ def _collect_notes_abs(
             voice_q = 0.0  # quarter notes within the measure
             for beat in voice.get("beats", []) or []:
                 beat_qtrs = _beat_duration_quarters(beat)
-                if not beat.get("rest"):
+                # Grace notes are sub-16th ornaments; on the 16th grid they'd
+                # land on the main note's slot and could replace its pitch.
+                if not beat.get("rest") and not _is_grace(beat):
                     for note in beat.get("notes", []) or []:
                         if note.get("rest") or "fret" not in note:
                             continue
@@ -156,7 +160,7 @@ def _collect_notes_abs(
                                 continue
                         out.append([t, dur_s, pitch])
                         last_idx_by_pitch[pitch] = len(out) - 1
-                voice_q += beat_qtrs
+                voice_q += _beat_advance_quarters(beat)
     return out
 
 

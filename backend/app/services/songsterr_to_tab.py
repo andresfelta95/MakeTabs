@@ -35,21 +35,47 @@ _PPQ = 480
 # ── helpers ─────────────────────────────────────────────────────────────────
 
 def _beat_duration_quarters(beat: dict) -> float:
-    """Return beat duration as fraction of a quarter note."""
+    """Return beat duration as fraction of a quarter note.
+
+    Songsterr's `duration` [num, den] is the *final* length: dots and tuplets
+    are already folded in (dotted quarter = [3, 8], triplet eighth = [1, 12]).
+    Only the `type`-based fallback needs to apply them itself.
+    """
     dur = beat.get("duration")
     if isinstance(dur, list) and len(dur) == 2 and dur[1]:
         # duration is [num, den] relative to a whole note: quarters = 4 * num/den
-        quarters = 4.0 * (dur[0] / dur[1])
-    else:
-        # Fallback: 'type' is the denominator
-        t = beat.get("type") or 4
-        quarters = 4.0 / t
-    if beat.get("dots"):
-        quarters *= 1.5 ** int(beat["dots"])
+        return 4.0 * (dur[0] / dur[1])
+
+    # Fallback: 'type' is the denominator of the undotted value
+    t = beat.get("type") or 4
+    quarters = 4.0 / t
+    dots = int(beat.get("dots") or 0)
+    if dots:
+        # n dots multiply by (2 - 1/2**n): 1.5, 1.75, 1.875 …
+        quarters *= 2.0 - 0.5 ** dots
     tup = beat.get("tuplet")
     if isinstance(tup, dict) and tup.get("n") and tup.get("m"):
         quarters *= tup["m"] / tup["n"]
+    elif isinstance(tup, (int, float)) and tup > 1:
+        # Songsterr stores the tuplet as a bare count: n notes in the time of
+        # the largest power of two below n (3→2, 5/6/7→4, 9→8 …).
+        n = int(tup)
+        quarters *= (1 << (n.bit_length() - 1)) / n if n & (n - 1) else 1.0
     return quarters
+
+
+def _is_grace(beat: dict) -> bool:
+    """Grace-note beats are ornaments squeezed in around the main beat."""
+    return bool(beat.get("graceNote"))
+
+
+def _beat_advance_quarters(beat: dict) -> float:
+    """How far a beat moves the position within its voice.
+
+    Grace notes take no time of their own on the score — counting their
+    length pushed every following note late (and overfilled the measure).
+    """
+    return 0.0 if _is_grace(beat) else _beat_duration_quarters(beat)
 
 
 def _measure_quarters(measure: dict) -> float:
@@ -116,7 +142,9 @@ def _build_track_sections(
             voice_pos = position
             for beat in voice.get("beats", []) or []:
                 beat_qtrs = _beat_duration_quarters(beat)
-                if not beat.get("rest"):
+                # Grace notes are finer than the 16-slot grid; drawing one would
+                # sit on (and dedup could hide) the real note in the same slot.
+                if not beat.get("rest") and not _is_grace(beat):
                     for note in beat.get("notes", []) or []:
                         if note.get("rest"):
                             continue
@@ -137,7 +165,7 @@ def _build_track_sections(
                             "beat": slot,
                             "duration": dur_slots,
                         })
-                voice_pos += beat_qtrs
+                voice_pos += _beat_advance_quarters(beat)
 
         # Deduplicate (same string + same slot): keep the lowest-fret variant
         # (avoids unrelated voices clobbering each other on the display grid).
@@ -220,8 +248,12 @@ def _track_accompaniment(track_meta: SongsterrTrack, track_json: dict) -> list[d
                             continue
                         t = measure_start_s[m_idx] + voice_q * quarter_s
                         d = max(0.05, beat_q * quarter_s * 0.9)
+                        if _is_grace(beat):
+                            # Sound the ornament just ahead of the main note.
+                            t = max(0.0, t - beat_q * quarter_s)
+                            d = max(0.03, beat_q * quarter_s)
                         notes_out.append({"t": round(t, 4), "p": pitch, "d": round(d, 3)})
-                voice_q += beat_q
+                voice_q += _beat_advance_quarters(beat)
     return notes_out
 
 
@@ -407,7 +439,8 @@ def build_midi_bytes(
             for voice in measure.get("voices", []) or []:
                 voice_tick = measure_start_tick
                 for beat in voice.get("beats", []) or []:
-                    beat_ticks = int(_beat_duration_quarters(beat) * _PPQ)
+                    # round(), not int(): 1/3 * 480 can come out as 159.999…
+                    beat_ticks = round(_beat_duration_quarters(beat) * _PPQ)
                     if not beat.get("rest"):
                         for note in beat.get("notes", []) or []:
                             if note.get("rest") or "fret" not in note:
@@ -424,9 +457,13 @@ def build_midi_bytes(
                                 pitch = int(tuning[ss_str]) + int(note["fret"]) + capo
                             if 0 <= pitch <= 127:
                                 velocity = 90
-                                events.append((voice_tick, "on", pitch, velocity))
-                                events.append((voice_tick + max(1, beat_ticks - 5), "off", pitch, 0))
-                    voice_tick += beat_ticks
+                                on_tick = voice_tick
+                                if _is_grace(beat):
+                                    # Ornament lands just ahead of the main note.
+                                    on_tick = max(0, voice_tick - beat_ticks)
+                                events.append((on_tick, "on", pitch, velocity))
+                                events.append((on_tick + max(1, beat_ticks - 5), "off", pitch, 0))
+                    voice_tick += round(_beat_advance_quarters(beat) * _PPQ)
             tick += measure_ticks
 
         # Sort by tick; convert absolute → delta
