@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import Layout from "../components/Layout";
 import ChiptunePlayer from "../components/ChiptunePlayer";
 import StepRack from "../components/StepRack";
@@ -7,6 +7,8 @@ import PixelSprite from "../components/PixelSprite";
 import { SPRITES } from "../lib/sprites";
 import { useChiptuneJob } from "../hooks/useSpotify";
 import { generateChiptune } from "../api/spotify";
+import { useAuth } from "../hooks/useAuth";
+import { useSignInPrompt } from "../components/SignInPrompt";
 
 const STEPS = [
   { key: "downloading",  label: "Downloading audio" },
@@ -19,11 +21,18 @@ const STEPS = [
 export default function ChiptuneViewer() {
   const { jobId } = useParams<{ jobId: string }>();
   const navigate  = useNavigate();
-  const { data: job, isLoading } = useChiptuneJob(jobId ?? null);
+  const { data: job, isLoading, isError } = useChiptuneJob(jobId ?? null);
+  const { user } = useAuth();
+  const prompt = useSignInPrompt();
   const [regenerating, setRegenerating] = useState(false);
 
   async function handleRegenerate() {
     if (!job?.track?.spotify_id || regenerating) return;
+    // Requesting a (re)generation is account-only; guests get the prompt.
+    if (!user) {
+      prompt.open("generate");
+      return;
+    }
     setRegenerating(true);
     try {
       const newJob = await generateChiptune(job.track.spotify_id, true);
@@ -31,6 +40,23 @@ export default function ChiptuneViewer() {
     } finally {
       setRegenerating(false);
     }
+  }
+
+  if (isError && !job) {
+    return (
+      <Layout>
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center" role="alert">
+          <PixelSprite sprite={SPRITES.cart} className="h-10 w-10 text-chip" />
+          <p className="font-pixel text-[10px] text-primary">Couldn't find that one</p>
+          <p className="text-sm text-secondary">
+            It may have been removed, or the link is wrong.{" "}
+            <Link to="/16bit" className="font-semibold text-chip hover:underline">
+              Browse the library
+            </Link>
+          </p>
+        </div>
+      </Layout>
+    );
   }
 
   if (isLoading || !job) {
