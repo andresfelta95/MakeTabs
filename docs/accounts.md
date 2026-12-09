@@ -56,16 +56,26 @@ Passkeys/WebAuthn are still ECDSA-only industry-wide, so they're out of scope.
   `token_expires_at` become **nullable**. Add `email_normalized` (unique,
   lowercased + trimmed), `email_verified_at`, `last_login_at`.
 - `auth_identities`: `user_id` (FK, cascade), `provider` (`google` | `apple` |
-  `spotify`), `subject` (provider's stable user id), `email`, `created_at`.
-  Unique `(provider, subject)`.
+  `spotify`), `subject` (provider's stable user id), `email`,
+  `email_is_private` (Apple relay address), `created_at`.
+  Unique `(provider, subject)` and `(user_id, provider)` (one account per
+  provider per user; unlink first to switch).
 - `sessions`: `id`, `token_hash` (unique), `user_id`, `created_at`,
   `last_seen_at`, `expires_at` (absolute, 30 days), idle timeout 7 days,
   `user_agent`, `ip`, `revoked_at`.
 - `oauth_states`: `state_hash`, `provider`, `code_verifier_enc`, `nonce`,
   `next_path`, `link_user_id` (nullable — set when linking a provider to a
-  signed-in account), `expires_at` (10 min), `consumed_at`.
+  signed-in account), `browser_hash`, `created_at`, `expires_at` (10 min),
+  `consumed_at`. `browser_hash` is SHA-256 of a random `__Host-mt_oauth`
+  cookie (dev: `mt_oauth`; `Secure`, `HttpOnly`, `SameSite=None` so Apple's
+  cross-site form_post carries it, 10 min) set when the flow starts; the
+  callback/exchange must come from the same browser. This blocks login CSRF
+  (replaying an attacker's callback URL in a victim's browser).
 - `email_login_tokens`: `email_normalized`, `token_hash`, `code_hash`,
-  `attempts`, `expires_at`, `consumed_at`, `ip`.
+  `attempts`, `created_at`, `expires_at`, `consumed_at`, `ip`. Issuing a new
+  token marks older unconsumed ones for that email consumed.
+- `users.email` stays as a contact/display email and may be unverified
+  (Spotify); only `email_normalized` (verified) is ever used for matching.
 - `auth_events`: `user_id` (nullable), `event`, `provider`, `ip`,
   `user_agent`, `created_at`. Also the source for rate limiting.
 
@@ -126,7 +136,36 @@ async def require_spotify_user(request, db) -> User       # 401 as above; 403 {"
 ```
 
 Login error codes (`/login?error=`): `oauth_failed`, `state_invalid`,
-`email_unverified`, `already_linked`, `provider_disabled`.
+`email_unverified`, `already_linked`, `provider_disabled`. When the flow had a
+`next`, it is appended: `/login?error=…&next=%2Fpath`.
+
+Response details (backend-auth, refined during build):
+
+- `POST /auth/email/start`: 202 `{"sent": true}`; 422 for a malformed email;
+  429 when rate limited; 404 when email sign-in is off (production without
+  `RESEND_API_KEY`). The link is `FRONTEND_URL/auth/email?token=…[&next=/path]`.
+  Accounts are created on verification, not on request.
+- `POST /auth/email/verify`: a request with neither `{token}` nor
+  `{email, code}` is 400 `invalid_code`. Wrong code 5 times kills that code
+  (`too_many_attempts`, also for the right code afterwards).
+- `POST /auth/exchange`: 400 `{"detail": "State mismatch"}` (unchanged) for a
+  bad/used/expired state or another browser; 400 `oauth_failed` if Spotify
+  rejects the code; 409 `already_linked` when linking a Spotify account that
+  belongs to someone else. The stored `next` comes back in the `X-Next-Path`
+  response header. When linking (`/auth/link/spotify` or `/auth/login?link=1`)
+  no new session is issued; the current one stays.
+- `/auth/login?link=1` as a guest: 401 `auth_required`.
+- `GET /auth/link/{provider}?next=` defaults `next` to `/account`; on success
+  Google/Apple redirect to `FRONTEND_URL{next}` without changing the session.
+- `DELETE /auth/identities/{provider}`: `provider` may also be `email`
+  (clears the verified email as a sign-in method). 200 `MeOut`; 404
+  `{"detail": "not_linked"}`; 409 `last_sign_in_method`.
+- `POST /auth/logout` (and `GET`): 200 `{"message": "Logged out"}`, cookie cleared.
+- `DELETE /auth/sessions/{id}`: 204; 404 `{"detail": "not_found"}` for an
+  unknown/foreign/already-revoked id. Revoking the current one clears the cookie.
+- `POST /auth/sessions/revoke-others`: 200 `{"revoked": <count>}`.
+- `DELETE /auth/account`: 204, cookie cleared. Audit events are kept with
+  `user_id` set to null.
 
 ### Access rules (owner: backend-access)
 
@@ -204,6 +243,14 @@ APPLE_PRIVATE_KEY=        # contents of the .p8 (PEM)
 
 A provider whose settings are empty reports `false` in `/auth/providers` and
 its routes return 404.
+
+`ENCRYPTION_KEY_V2` and `AUTH_PEPPER` are **required** outside development
+(the app and the migration refuse to start without them; in development an
+ephemeral key is generated with a warning). Keep the old `ENCRYPTION_KEY`
+(Fernet) set: the migration `f8c2a1d4b6e9` needs it to re-encrypt existing
+Spotify tokens to AES-256-GCM, and reads of any leftover legacy value use it.
+`SESSION_SECRET_KEY` is no longer used (sessions are server-side) and may be
+removed. Deploying logs everyone out once (old Starlette cookies are ignored).
 
 ## Apple — what it takes
 

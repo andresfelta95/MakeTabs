@@ -2,16 +2,21 @@
 Auth dependencies — the only thing other modules import from the auth layer.
 
 Contract (docs/accounts.md): signatures and error bodies here are fixed.
-Owner: backend-auth. This first version still reads the legacy Starlette
-cookie session; backend-auth swaps the internals for server-side sessions.
+Owner: backend-auth. Sessions are server-side (app.auth.sessions); the
+current session row is left on `request.state.auth_session` for the auth routes.
 """
+
+import logging
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.sessions import load_session
 from app.database import get_db
 from app.models.user import User
+
+logger = logging.getLogger("app.auth")
 
 
 async def get_optional_user(
@@ -19,11 +24,23 @@ async def get_optional_user(
     db: AsyncSession = Depends(get_db),
 ) -> User | None:
     """The signed-in user, or None for a guest. Never raises."""
-    user_id = request.session.get("user_id") if "session" in request.scope else None
-    if not user_id:
+    request.state.auth_session = None
+    try:
+        sess = await load_session(db, request)
+        if sess is None:
+            return None
+        result = await db.execute(select(User).where(User.id == sess.user_id))
+        user = result.scalar_one_or_none()
+        if user is not None:
+            request.state.auth_session = sess
+        return user
+    except Exception:  # noqa: BLE001 — a broken session must look like a guest, not a 500
+        logger.exception("session lookup failed")
+        try:
+            await db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
         return None
-    result = await db.execute(select(User).where(User.id == user_id))
-    return result.scalar_one_or_none()
 
 
 async def get_current_user(user: User | None = Depends(get_optional_user)) -> User:

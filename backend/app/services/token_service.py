@@ -1,18 +1,10 @@
 """
-Handles encryption/decryption of Spotify OAuth tokens stored in the database.
-Tokens are encrypted at rest using Fernet symmetric encryption.
+Encryption of OAuth tokens stored in the database.
+
+Kept as the import point used by spotify_client.py; the implementation
+(AES-256-GCM "v2:" values, legacy Fernet reads) lives in app.services.crypto.
 """
 
-from cryptography.fernet import Fernet
+from app.services.crypto import DecryptionError, decrypt, encrypt, is_current, reencrypt
 
-from app.config import settings
-
-_fernet = Fernet(settings.encryption_key.encode())
-
-
-def encrypt(value: str) -> str:
-    return _fernet.encrypt(value.encode()).decode()
-
-
-def decrypt(value: str) -> str:
-    return _fernet.decrypt(value.encode()).decode()
+__all__ = ["encrypt", "decrypt", "reencrypt", "is_current", "DecryptionError"]
