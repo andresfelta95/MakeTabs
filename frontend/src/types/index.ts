@@ -123,6 +123,8 @@ export interface TabJob {
   current_step: string | null;
   has_guitar: boolean | null;
   tab_data: TabData | null;
+  /** "songsterr" = the official human-made tab; "ml" = auto-transcribed from audio. */
+  source?: "songsterr" | "ml" | null;
   error: string | null;
   track: Track | null;
   created_at: string;
@@ -179,6 +181,8 @@ export interface ChiptuneDrumTrack {
 
 export interface ChiptuneData {
   bpm: number;
+  /** "songsterr" = built from the official tab; "ml" = transcribed from audio. */
+  source?: "songsterr" | "ml";
   tracks: {
     melody: ChiptuneTonalTrack;
     harmony?: ChiptuneTonalTrack;
