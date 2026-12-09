@@ -4,6 +4,9 @@ Chiptune generation routes.
 POST /chiptune/generate   — request chiptune for a Spotify track
 GET  /chiptune/history    — user's chiptune history
 GET  /chiptune/{job_id}   — poll job status
+
+Access (docs/accounts.md): job detail is public so guests can play the
+catalog; generate and history need an account.
 """
 
 from datetime import datetime, timezone
@@ -16,10 +19,11 @@ from app.database import get_db
 from app.models.chiptune import ChiptuneGeneration, UserChiptuneRequest
 from app.models.track import Track
 from app.models.user import User
-from app.routes.auth import get_current_user
+from app.auth.deps import get_current_user, get_optional_user
 from app.schemas.chiptune import ChiptuneJobOut, GenerateChiptuneRequest
 from app.services.chiptune_pipeline import CURRENT_ALGORITHM, process_chiptune_job
-from app.services.spotify_client import SpotifyClient
+from app.services.generation_limit import enforce_generation_limit
+from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/chiptune", tags=["chiptune"])
 
@@ -59,9 +63,12 @@ async def generate_chiptune(
     result = await db.execute(select(Track).where(Track.spotify_id == spotify_id))
     track = result.scalar_one_or_none()
 
+    limit_checked = False
     if track is None:
-        spotify = SpotifyClient(user, db)
-        track_data = await spotify.get_track(spotify_id)
+        # Unknown track means a new pipeline job: check the limit first.
+        await enforce_generation_limit(db, user)
+        limit_checked = True
+        track_data = await track_lookup(user, db).get_track(spotify_id)
         track = Track(**{k: v for k, v in track_data.items() if k != "has_guitar"})
         db.add(track)
         await db.flush()
@@ -83,6 +90,8 @@ async def generate_chiptune(
     )
 
     if needs_reprocess:
+        if not limit_checked:
+            await enforce_generation_limit(db, user)
         job = ChiptuneGeneration(
             track_id=track.id,
             status="pending",
@@ -148,7 +157,7 @@ async def get_chiptune_history(
 @router.get("/{job_id}", response_model=ChiptuneJobOut)
 async def get_chiptune_job(
     job_id: str,
-    user: User = Depends(get_current_user),
+    _: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(

@@ -21,7 +21,7 @@ from app.models.folder import Folder, FolderItem
 from app.models.tab import TabGeneration
 from app.models.track import Track
 from app.models.user import User
-from app.routes.auth import get_current_user
+from app.auth.deps import get_current_user
 from app.schemas.folder import (
     AddFolderItemRequest,
     FolderCreate,
