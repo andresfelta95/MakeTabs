@@ -174,17 +174,50 @@ Response details (backend-auth, refined during build):
 | `GET /catalog/tabs?q=&limit=&offset=` → `{items: TabJobOut[], total}` | ✅ | ✅ | ✅ |
 | `GET /catalog/chiptunes?q=&limit=&offset=` → `{items: ChiptuneJobOut[], total}` | ✅ | ✅ | ✅ |
 | `GET /tabs/{id}`, `GET /tabs/{id}/audio`, `GET /chiptune/{id}` | ✅ | ✅ | ✅ |
-| `GET /tabs/statuses` | ✅ | ✅ | ✅ |
-| `POST /tabs/generate`, `POST /chiptune/generate` | 401 | ✅ | ✅ |
+| `GET /tabs/statuses?ids=` (first 100 distinct ids) | ✅ | ✅ | ✅ |
+| `POST /tabs/generate`, `POST /chiptune/generate` | 401 | ✅ (limit below) | ✅ (limit below) |
 | `GET /tabs/history`, `GET /chiptune/history` | 401 | ✅ | ✅ |
+| `GET /tabs/track/{spotify_id}` | 401 | ✅ | ✅ |
 | `/folders/*` | 401 | ✅ | ✅ |
 | `GET /spotify/search`, `GET /spotify/tracks/{id}` | 401 | ✅ (app token) | ✅ |
 | `GET /spotify/playlists*` | 401 | 403 `spotify_not_linked` | ✅ |
 
-The catalog lists **done** generations only, one per track (latest), newest
-first, `q` matching title or artist (case-insensitive). Search and track
-lookups for accounts without Spotify use the **client-credentials** app token
-(`app/services/spotify_app_client.py`, cached until expiry).
+Guests never start a pipeline job, write a row, or cause a Spotify call.
+
+**Catalog.** Lists **done** generations only, one per track (that track's
+latest done generation), newest first (by `completed_at`, falling back to
+`created_at`). `q` (≤ 100 chars) is a case-insensitive substring match on
+track title or artist; `%` and `_` are literal. `limit` 1–100 (default 30),
+`offset` ≥ 0; `total` counts all matching tracks. Items have the
+`TabJobOut` / `ChiptuneJobOut` shape, but the heavy fields are trimmed:
+`tab_data`, `chiptune_data` and `error` are always `null` in catalog items
+(library cards only read `job_id`, `status`, `current_step`, `track`). Fetch
+`GET /tabs/{id}` / `GET /chiptune/{id}` for the full payload.
+
+**Spotify tokens.** Search and track lookups (including the track fetch
+inside `POST /…/generate`) use the user's own token when Spotify is linked,
+and the **client-credentials** app token otherwise
+(`app/services/spotify_app_client.py`: cached in-process until ~60 s before
+expiry, one fetch at a time behind an asyncio lock). If a linked user's token
+is revoked, search/track lookups fall back to the app token, and playlists
+answer 403 `spotify_not_linked` (reconnect). Spotify errors map to:
+
+| Situation | Response |
+|---|---|
+| Spotify 429 with `Retry-After` ≤ 2 s | waited out, retried once |
+| Spotify 429 otherwise | 429 `{"detail": "spotify_rate_limited"}` + `Retry-After` |
+| Spotify 401 | token refreshed, retried once |
+| Unknown / malformed track id | 404 `{"detail": "spotify_track_not_found"}` |
+| Bad app credentials, Spotify 5xx, network error | 502 `{"detail": "spotify_unavailable"}` |
+
+**Generation limit.** Each account may *start* at most **20 new pipeline
+jobs per rolling hour**, tabs and chiptunes combined (env
+`GENERATION_LIMIT_PER_HOUR` overrides). Exceeding it → 429
+`{"detail": "generation_rate_limited"}`. Only requests that create a new
+generation count (new track, failed, stale algorithm, `force`); requests
+served from an existing generation are never counted or blocked. A request
+counts when it is the first `user_*_requests` row for its generation. The
+check runs before any Spotify call.
 
 ## Cookies, CSRF, rate limits (owner: backend-auth)
 
