@@ -4,8 +4,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import update
-from starlette.middleware.sessions import SessionMiddleware
 
+from app.auth.csrf import OriginCheckMiddleware
 from app.config import settings
 from app.database import engine
 from app.models.chiptune import ChiptuneGeneration
@@ -41,15 +41,12 @@ app = FastAPI(
     version="0.1.0",
 )
 
-app.add_middleware(
-    SessionMiddleware,
-    secret_key=settings.session_secret_key,
-    session_cookie=settings.session_cookie_name,
-    max_age=settings.session_max_age,
-    same_site="lax",
-    https_only=not settings.is_dev,
-)
+# Sessions are server-side (app.auth.sessions); no cookie-session middleware.
 
+# CSRF: state-changing requests must come from FRONTEND_URL (Origin, else Referer).
+app.add_middleware(OriginCheckMiddleware, allowed_origin=settings.frontend_url)
+
+# Added last = outermost, so preflights and 403s still get CORS headers.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_url],
