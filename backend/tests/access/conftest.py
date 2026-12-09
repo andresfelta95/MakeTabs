@@ -136,7 +136,10 @@ async def client(sessionmaker):
         deps.require_spotify_user: fake_spotify,
     })
     transport = ASGITransport(app=fastapi_app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    # Same-origin like the real SPA, so the auth layer's Origin check passes.
+    async with AsyncClient(
+        transport=transport, base_url="http://test", headers={"Origin": settings.frontend_url}
+    ) as ac:
         ac.auth_state = state  # type: ignore[attr-defined]
         yield ac
     fastapi_app.dependency_overrides.clear()

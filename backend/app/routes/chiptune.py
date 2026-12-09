@@ -9,7 +9,7 @@ Access (docs/accounts.md): job detail is public so guests can play the
 catalog; generate and history need an account.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -26,6 +26,17 @@ from app.services.generation_limit import enforce_generation_limit
 from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/chiptune", tags=["chiptune"])
+
+
+STALE_PENDING = timedelta(minutes=10)
+
+
+def _is_stale_pending(created_at: datetime | None) -> bool:
+    if created_at is None:
+        return True
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - created_at > STALE_PENDING
 
 
 def _job_out(job: ChiptuneGeneration) -> dict:
@@ -118,7 +129,10 @@ async def generate_chiptune(
     await db.commit()
     await db.refresh(job)
 
-    if needs_reprocess or job.status == "pending":
+    # Run the pipeline only for a job created by this request, or one that has
+    # sat in "pending" long enough to have been orphaned (e.g. by a restart).
+    # Re-posting generate for a freshly queued job must not start the GPU twice.
+    if needs_reprocess or (job.status == "pending" and _is_stale_pending(job.created_at)):
         background_tasks.add_task(
             process_chiptune_job,
             job.id,

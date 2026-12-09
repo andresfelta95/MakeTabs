@@ -106,7 +106,14 @@ def _require_enabled(provider: str) -> None:
         raise HTTPException(status_code=404, detail="Not Found")
 
 
-def _error_redirect(code: str, next_path: str = "/", status: int = 302) -> RedirectResponse:
+def _error_redirect(
+    code: str, next_path: str = "/", status: int = 302, *, linking: bool = False
+) -> RedirectResponse:
+    if linking:
+        # A signed-in user linking a provider goes back to their account page.
+        return RedirectResponse(
+            f"{settings.frontend_base}/account?error={quote(code)}", status_code=status
+        )
     url = f"{settings.frontend_base}/login?error={quote(code)}"
     if next_path and next_path != "/":
         url += f"&next={quote(next_path, safe='')}"
@@ -457,12 +464,12 @@ async def _finish_oidc(
         await db.rollback()
         record_event(db, "login_failed", request, user_id=link_user_id, provider=provider)
         await db.commit()
-        return _error_redirect(e.code, next_path, status=status)
+        return _error_redirect(e.code, next_path, status=status, linking=link_user_id is not None)
     except (httpx.HTTPError, DecryptionError, ValueError, KeyError, TypeError):
         await db.rollback()
         record_event(db, "login_failed", request, user_id=link_user_id, provider=provider)
         await db.commit()
-        return _error_redirect("oauth_failed", next_path, status=status)
+        return _error_redirect("oauth_failed", next_path, status=status, linking=link_user_id is not None)
 
     resp = RedirectResponse(f"{settings.frontend_base}{next_path}", status_code=status)
     if link_user_id is not None:

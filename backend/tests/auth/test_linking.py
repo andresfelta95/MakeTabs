@@ -127,6 +127,8 @@ async def test_link_google_owned_by_another_user(client, mock_http, idp, outbox)
     await email_sign_in(client, outbox, "me@example.com")
     r = await google_flow(client, mock_http, idp, start="/auth/link/google", sub="owned-sub", email="owner@example.com")
     assert query(r.headers["location"])["error"] == "already_linked"
+    # A failed link returns the signed-in user to their account page, not to /login.
+    assert r.headers["location"].startswith(f"{FRONTEND}/account?error=")
 
 
 async def test_link_requires_sign_in_and_known_provider(client):

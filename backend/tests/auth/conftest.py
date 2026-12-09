@@ -1,11 +1,11 @@
 """
-Shared test setup.
+Test setup for tests/auth (tests/access has its own, self-contained).
 
 Runs against a disposable PostgreSQL given by DATABASE_URL (an admin URL;
 the suite creates and drops its own databases on that server). Every other
 setting gets a dummy value here, *before* the app is imported.
 
-    pytest -q tests
+    pytest -q tests/auth   (run the suites separately: ./run_tests.sh)
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 FRONTEND = "https://tabs.example.test"

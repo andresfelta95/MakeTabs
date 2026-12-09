@@ -13,7 +13,7 @@ user's history needs an account.
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -33,6 +33,17 @@ from app.services.generation_limit import enforce_generation_limit
 from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/tabs", tags=["tabs"])
+
+
+STALE_PENDING = timedelta(minutes=10)
+
+
+def _is_stale_pending(created_at: datetime | None) -> bool:
+    if created_at is None:
+        return True
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - created_at > STALE_PENDING
 
 CURRENT_ALGORITHM = "5.2.0"  # 5.2.0: dotted notes no longer 1.5x too long; grace notes take no time
 
@@ -100,7 +111,10 @@ async def generate_tabs(
     await db.commit()
     await db.refresh(tab_gen)
 
-    if tab_gen.status == "pending":
+    # Run the pipeline only for a job created by this request, or one that has
+    # sat in "pending" long enough to have been orphaned (e.g. by a restart).
+    # Re-posting generate for a freshly queued job must not start the GPU twice.
+    if needs_reprocess or (tab_gen.status == "pending" and _is_stale_pending(tab_gen.created_at)):
         background_tasks.add_task(
             process_tab_job,
             tab_gen.id,
