@@ -43,7 +43,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import settings
 from app.models.chiptune import ChiptuneGeneration
 from app.models.track import Track
-from app.services.songsterr_client import SongsterrClient, SongsterrNotFound
+from app.services.songsterr_client import SongsterrClient, SongsterrNotFound, SongsterrRateLimited
 from app.services.songsterr_to_chiptune import build_chiptune_data
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,8 @@ def _try_songsterr_chiptune(title: str, artist: str, on_step) -> dict | None:
                     continue
                 try:
                     data = client.get_track_data(song_id, state.revision_id, state.image, t.part_id)
+                except SongsterrRateLimited:
+                    raise
                 except Exception as e:
                     logger.warning("Songsterr part %s fetch failed: %s", t.part_id, e)
                     continue
@@ -95,6 +97,11 @@ def _try_songsterr_chiptune(title: str, artist: str, on_step) -> dict | None:
             on_step("building")
             return build_chiptune_data(state, tracks)
 
+    except SongsterrRateLimited:
+        # Don't trade a temporary limit for an ML remake (wrong tempo, guessed
+        # notes): fail the job so it can be retried once Songsterr answers.
+        logger.warning("Songsterr rate-limited %s — %s; not falling back to ML", artist, title)
+        raise
     except SongsterrNotFound as e:
         logger.info("Songsterr chiptune lookup failed: %s", e)
         return None

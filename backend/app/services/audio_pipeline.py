@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import settings
 from app.models.tab import TabGeneration
 from app.models.track import Track
-from app.services.songsterr_client import SongsterrClient, SongsterrNotFound
+from app.services.songsterr_client import SongsterrClient, SongsterrNotFound, SongsterrRateLimited
 from app.services.songsterr_to_tab import build_midi_bytes, build_tab_data
 from app.services.tab_audio_renderer import render_midi_to_wav
 
@@ -461,6 +461,12 @@ def _try_songsterr(
 
             return {"has_guitar": True, "tab_data": tab_data, "source": "songsterr"}
 
+    except SongsterrRateLimited:
+        # Songsterr has (or may have) this song; it's just limiting us. An ML
+        # transcription would be far worse than the real tab, so fail the job
+        # with a "try again later" message instead of falling back.
+        logger.warning("Songsterr rate-limited %s — %s; not falling back to ML", artist, title)
+        raise
     except SongsterrNotFound as e:
         logger.info("Songsterr lookup failed: %s", e)
         return None

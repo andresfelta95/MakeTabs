@@ -12,14 +12,29 @@ The primary CDN (dqsljvtekg760.cloudfront.net) returns 403 for revisions Songste
 moved to its new "staging" image pipeline, so we always hit the backup mirror
 (d3d3l6a6rcgkaf.cloudfront.net) first. Both URLs were taken from the public
 songsterr-downloader project; verified live 2026-05-24.
+
+Being a good citizen (2026-12-09): Songsterr rate-limits the tab page (HTTP 429).
+We never try to get around that. Instead we
+  - raise SongsterrRateLimited so callers fail the job ("try again later")
+    rather than silently falling back to the much worse ML transcription;
+  - space tab-page requests at least PAGE_MIN_INTERVAL seconds apart;
+  - cache what we fetch on disk: page metadata for META_TTL (a stale copy is
+    still used if Songsterr is limiting us), and per-revision track JSON
+    forever (a revision never changes). A tab and a 16-bit request for the
+    same song, or a regeneration after an algorithm bump, then cost no
+    Songsterr requests at all.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 import re
-from dataclasses import dataclass
+import threading
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import httpx
 
@@ -79,6 +94,65 @@ class SongsterrNotFound(Exception):
     pass
 
 
+class SongsterrRateLimited(Exception):
+    """Songsterr answered 429. Not a missing song: retry later, don't fall back to ML."""
+
+    def __init__(self, what: str = "request") -> None:
+        super().__init__(
+            "Songsterr is rate-limiting requests right now, so this song couldn't be "
+            "fetched. Try again in a few minutes."
+        )
+        self.what = what
+
+
+# ── politeness: spacing + disk cache ─────────────────────────────────────────
+
+PAGE_MIN_INTERVAL = float(os.environ.get("SONGSTERR_PAGE_MIN_INTERVAL", "10"))
+META_TTL = float(os.environ.get("SONGSTERR_META_TTL_SECONDS", str(7 * 24 * 3600)))
+CACHE_DIR = Path(os.environ.get("SONGSTERR_CACHE_DIR", "/app/audio/songsterr-cache"))
+
+_page_lock = threading.Lock()
+_last_page_at = 0.0
+
+
+def _wait_for_page_slot() -> None:
+    """Block until PAGE_MIN_INTERVAL has passed since the previous tab-page request."""
+    global _last_page_at
+    with _page_lock:
+        wait = _last_page_at + PAGE_MIN_INTERVAL - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_page_at = time.monotonic()
+
+
+def _cache_read(name: str) -> tuple[dict, float] | None:
+    """(payload, age_seconds) or None. Cache problems never break a request."""
+    path = CACHE_DIR / name
+    try:
+        with path.open(encoding="utf-8") as f:
+            payload = json.load(f)
+        return payload, time.time() - path.stat().st_mtime
+    except (OSError, ValueError):
+        return None
+
+
+def _cache_write(name: str, payload: dict) -> None:
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE_DIR / f".{name}.{os.getpid()}.{threading.get_ident()}.tmp"
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump(payload, f)
+        os.replace(tmp, CACHE_DIR / name)
+    except OSError:
+        logger.warning("Songsterr cache write failed for %s", name, exc_info=True)
+
+
+def _song_from_cache(d: dict) -> SongsterrSong:
+    d = dict(d)
+    d["tracks"] = [SongsterrTrack(**t) for t in d.get("tracks", [])]
+    return SongsterrSong(**d)
+
+
 class SongsterrClient:
     """Synchronous client — meant to be called from inside a worker thread."""
 
@@ -100,6 +174,8 @@ class SongsterrClient:
         """Search Songsterr; returns the raw `records` list ranked by Songsterr."""
         pattern = f"{artist} {title}".strip()
         resp = self._client.get(f"{_API_BASE}/api/search", params={"pattern": pattern, "size": size})
+        if resp.status_code == 429:
+            raise SongsterrRateLimited("search")
         if resp.status_code != 200:
             logger.warning("Songsterr search failed: %s — %s", resp.status_code, resp.text[:200])
             return []
@@ -141,10 +217,30 @@ class SongsterrClient:
     # ── state meta (HTML scrape — only way to get partId) ───────────────────
 
     def get_state_meta(self, song_id: int) -> SongsterrSong:
+        """Song metadata (revision, image, tracks) — from the disk cache when fresh,
+        else from the tab page. A stale cached copy is used if Songsterr rate-limits us."""
+        cache_name = f"meta-{int(song_id)}.json"
+        cached = _cache_read(cache_name)
+        if cached is not None and cached[1] < META_TTL:
+            return _song_from_cache(cached[0])
+        try:
+            song = self._fetch_state_meta(song_id)
+        except SongsterrRateLimited:
+            if cached is not None:
+                logger.info("Songsterr rate-limited; using cached metadata for songId %s", song_id)
+                return _song_from_cache(cached[0])
+            raise
+        _cache_write(cache_name, asdict(song))
+        return song
+
+    def _fetch_state_meta(self, song_id: int) -> SongsterrSong:
         """Load the tab page and parse its <script id="state"> JSON."""
         # tab-s{id} resolves to the canonical /a/wsa/{slug}-tab-s{id} URL.
         url = f"{_API_BASE}/a/wsa/tab-s{song_id}"
+        _wait_for_page_slot()
         resp = self._client.get(url)
+        if resp.status_code == 429:
+            raise SongsterrRateLimited("tab page")
         if resp.status_code != 200:
             raise SongsterrNotFound(f"Tab page returned {resp.status_code} for songId {song_id}")
 
@@ -202,9 +298,21 @@ class SongsterrClient:
         """Fetch the per-track revision JSON. Tries backup CDN first (it serves
         new "staged" revisions that the primary 403s on), then primary as fallback."""
         path = f"/{song_id}/{revision_id}/{image}/{part_id}.json"
+        # A revision's track JSON never changes, so it's cached forever.
+        safe_image = re.sub(r"[^A-Za-z0-9_-]", "_", str(image))
+        cache_name = f"track-{int(song_id)}-{int(revision_id)}-{safe_image}-{int(part_id)}.json"
+        cached = _cache_read(cache_name)
+        if cached is not None:
+            return cached[0]
+        limited = False
         for base in (_CDN_BACKUP, _CDN_PRIMARY):
             resp = self._client.get(f"{base}{path}")
             if resp.status_code == 200:
-                return resp.json()
+                data = resp.json()
+                _cache_write(cache_name, data)
+                return data
+            limited = limited or resp.status_code == 429
             logger.debug("CDN %s returned %s for %s", base, resp.status_code, path)
+        if limited:
+            raise SongsterrRateLimited("track data")
         raise SongsterrNotFound(f"No CDN served {path}")
