@@ -104,6 +104,25 @@ export interface AccompanimentTrack {
   notes: AccompanimentNote[];
 }
 
+/** Where a chord-sheet-based tab came from (La Cuerda). */
+export interface SourceInfo {
+  name: string;
+  url: string;
+  version?: number;
+  /** Semitones the sheet was moved to match the recording (capo / other key). */
+  transpose?: number;
+  confidence?: number;
+}
+
+export type ChordSheetItem =
+  | { kind: "line"; chords: string; lyric: string }
+  | { kind: "tab"; rows: string[] };
+
+export interface ChordSheetSection {
+  name: string;
+  items: ChordSheetItem[];
+}
+
 export interface TabData {
   tuning: string[];
   bpm: number;
@@ -115,6 +134,9 @@ export interface TabData {
   // v4.4: pre-computed bass/piano/drums for the oscillator player. Not shown
   // visually — purely additional sound layered into the synth playback.
   accompaniment?: AccompanimentTrack[];
+  /** The human chord sheet the tab was built from (La Cuerda). */
+  chord_sheet?: ChordSheetSection[];
+  source_info?: SourceInfo;
 }
 
 export interface TabJob {
@@ -123,8 +145,8 @@ export interface TabJob {
   current_step: string | null;
   has_guitar: boolean | null;
   tab_data: TabData | null;
-  /** "songsterr" = the official human-made tab; "ml" = auto-transcribed from audio. */
-  source?: "songsterr" | "ml" | null;
+  /** "songsterr" = official tab; "lacuerda" = La Cuerda chords timed to the recording; "ml" = auto-transcribed. */
+  source?: "songsterr" | "lacuerda" | "ml" | null;
   error: string | null;
   track: Track | null;
   created_at: string;
@@ -181,8 +203,9 @@ export interface ChiptuneDrumTrack {
 
 export interface ChiptuneData {
   bpm: number;
-  /** "songsterr" = built from the official tab; "ml" = transcribed from audio. */
-  source?: "songsterr" | "ml";
+  /** "songsterr" = official tab; "lacuerda" = La Cuerda chords + stems; "ml" = transcribed from audio. */
+  source?: "songsterr" | "lacuerda" | "ml";
+  source_info?: SourceInfo;
   tracks: {
     melody: ChiptuneTonalTrack;
     harmony?: ChiptuneTonalTrack;

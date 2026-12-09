@@ -6,6 +6,7 @@ import TabPlayer from "../components/TabPlayer";
 import BackendAudioPlayer from "../components/BackendAudioPlayer";
 import PixelSprite from "../components/PixelSprite";
 import SourceBadge from "../components/SourceBadge";
+import ChordSheet from "../components/ChordSheet";
 import { SPRITES } from "../lib/sprites";
 import { useTabJob } from "../hooks/useSpotify";
 import { generateTabs } from "../api/spotify";
@@ -110,7 +111,7 @@ export default function TabViewer() {
               <p className="text-secondary">{job.track?.artist}</p>
             </div>
             <div className="flex items-center gap-2">
-              <SourceBadge source={job.source} />
+              <SourceBadge source={job.source} info={job.tab_data.source_info} />
               <DownloadButton tab={job.tab_data} title={job.track?.title} artist={job.track?.artist} />
               <button
                 onClick={handleRegenerate}
@@ -136,6 +137,9 @@ export default function TabViewer() {
             </div>
           </div>
           <TabDisplay tab={job.tab_data} songTitle={job.track?.title} jobId={jobId!} />
+          {job.tab_data.chord_sheet && (
+            <ChordSheet sections={job.tab_data.chord_sheet} sourceUrl={job.tab_data.source_info?.url} />
+          )}
         </div>
       )}
     </Layout>

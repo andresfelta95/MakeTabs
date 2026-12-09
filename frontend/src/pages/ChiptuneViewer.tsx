@@ -91,7 +91,7 @@ export default function ChiptuneViewer() {
             <p className="truncate text-secondary">{job.track.artist}</p>
           </div>
           <span className="ml-auto">
-            <SourceBadge source={job.chiptune_data?.source} />
+            <SourceBadge source={job.chiptune_data?.source} info={job.chiptune_data?.source_info} />
           </span>
           <span className="flex shrink-0 items-center gap-1.5 border border-chip/40 bg-chip/10 px-2 py-1 font-pixel text-[8px] text-chip">
             <PixelSprite sprite={SPRITES.cart} className="h-3.5 w-3.5" />

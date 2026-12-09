@@ -482,6 +482,55 @@ def httpx_exc():
     return httpx.RequestError
 
 
+def _try_lacuerda(
+    title: str,
+    artist: str,
+    duration_ms: int,
+    tab_gen_id: str | None,
+    on_step,
+) -> dict | None:
+    """Chords from La Cuerda, timed against the recording: a strummed rhythm-guitar
+    tab plus bass, the chord sheet itself, and a rendered WAV. None if La Cuerda
+    doesn't have a usable sheet."""
+    from app.services.lacuerda_source import find_sheet
+
+    hit = find_sheet(title, artist, on_step)
+    if hit is None:
+        return None
+
+    from app.services.beat_grid import build_beat_grid
+    from app.services.chord_align import align_audio, downbeat_offset
+    from app.services import lacuerda_build
+
+    with _pipeline_lock:
+        work_dir = tempfile.mkdtemp(prefix="maketabs_lc_")
+        try:
+            on_step("downloading")
+            audio = _download_audio(work_dir, title, artist)
+            on_step("analyzing")
+            grid = build_beat_grid(audio, duration_ms)
+            alignment = align_audio(audio, grid.beat_times, hit.sheet.chords_in_order())
+            labels = [None] * downbeat_offset(alignment.labels) + alignment.labels
+
+            on_step("building")
+            tab_data = lacuerda_build.build_tab_data(
+                hit.sheet, labels, grid.bpm,
+                hit.source_info(alignment.transpose, alignment.confidence),
+            )
+            if tab_gen_id:
+                on_step("synthesizing_audio")
+                try:
+                    _AUDIO_STORE.mkdir(parents=True, exist_ok=True)
+                    out_wav = _AUDIO_STORE / f"{tab_gen_id}.wav"
+                    if not render_midi_to_wav(lacuerda_build.build_midi_bytes(tab_data), out_wav):
+                        logger.warning("La Cuerda WAV render failed — tab still saved")
+                except Exception:
+                    logger.warning("La Cuerda MIDI synth failed", exc_info=True)
+            return {"has_guitar": True, "tab_data": tab_data, "source": "lacuerda"}
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
+
+
 def _run_pipeline_sync(
     title: str,
     artist: str,
@@ -489,12 +538,26 @@ def _run_pipeline_sync(
     on_step,  # callable(step: str) -> None
     tab_gen_id: str | None = None,
 ) -> dict:
-    """Full blocking pipeline. Returns {"has_guitar": bool, "tab_data": dict|None, "source": str}."""
+    """Full blocking pipeline. Returns {"has_guitar": bool, "tab_data": dict|None, "source": str}.
 
-    # Try Songsterr first — fast, and the tabs are accurate.
-    songsterr_result = _try_songsterr(title, artist, tab_gen_id, on_step)
+    Sources, best first: Songsterr (exact notes) → La Cuerda (human chord sheet,
+    timed from the recording) → ML transcription. When Songsterr is
+    rate-limiting and La Cuerda has nothing, the job fails with "try again"
+    instead of falling back to ML (the song most likely exists on Songsterr).
+    """
+    songsterr_limited: SongsterrRateLimited | None = None
+    try:
+        songsterr_result = _try_songsterr(title, artist, tab_gen_id, on_step)
+    except SongsterrRateLimited as e:
+        songsterr_result, songsterr_limited = None, e
     if songsterr_result is not None:
         return songsterr_result
+
+    lacuerda_result = _try_lacuerda(title, artist, duration_ms, tab_gen_id, on_step)
+    if lacuerda_result is not None:
+        return lacuerda_result
+    if songsterr_limited is not None:
+        raise songsterr_limited
 
     with _pipeline_lock:
         work_dir = tempfile.mkdtemp(prefix="maketabs_")

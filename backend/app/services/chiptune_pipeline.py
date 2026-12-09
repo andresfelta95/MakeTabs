@@ -330,10 +330,23 @@ def _run_chiptune_sync(
     duration_ms: int,
     on_step,
 ) -> dict:
-    # Try Songsterr first — exact human-transcribed notes, no GPU needed.
-    songsterr_data = _try_songsterr_chiptune(title, artist, on_step)
+    # Songsterr first: exact human-transcribed notes, no GPU needed.
+    songsterr_limited: SongsterrRateLimited | None = None
+    try:
+        songsterr_data = _try_songsterr_chiptune(title, artist, on_step)
+    except SongsterrRateLimited as e:
+        songsterr_data, songsterr_limited = None, e
     if songsterr_data is not None:
         return songsterr_data
+
+    # La Cuerda next: its chords drive harmony + bass; melody and drums still
+    # come from the separated stems. Without it, a Songsterr rate limit fails
+    # the job rather than producing a pure-ML remake.
+    from app.services.lacuerda_source import find_sheet
+
+    sheet_hit = find_sheet(title, artist, on_step)
+    if sheet_hit is None and songsterr_limited is not None:
+        raise songsterr_limited
 
     with _pipeline_lock:
         work_dir = tempfile.mkdtemp(prefix="maketabs_chiptune_")
@@ -388,12 +401,26 @@ def _run_chiptune_sync(
                 max_per_slot=1,
             )
 
+            source, source_info = "ml", None
+            if sheet_hit is not None:
+                # Human chords, timed on the same grid, replace the transcribed
+                # harmony and bass (the noisiest parts of the ML path).
+                from app.services.chord_align import align_audio
+                from app.services.lacuerda_build import chiptune_harmony_and_bass
+
+                alignment = align_audio(audio, grid.beat_times, sheet_hit.sheet.chords_in_order())
+                harmony_sections, bass_sections = chiptune_harmony_and_bass(
+                    alignment.labels, grid.total_measures
+                )
+                source = "lacuerda"
+                source_info = sheet_hit.source_info(alignment.transpose, alignment.confidence)
+
             on_step("building")
             drum_patterns = _detect_drums(stems["drums"], grid)
 
             chiptune_data = {
                 "bpm": round(grid.bpm, 1),
-                "source": "ml",
+                "source": source,
                 "tracks": {
                     "melody":  {"waveform": "square",   "sections": melody_sections},
                     "harmony": {"waveform": "sawtooth", "sections": harmony_sections},
@@ -401,6 +428,8 @@ def _run_chiptune_sync(
                     "drums":   {"waveform": "noise",    "patterns": drum_patterns},
                 },
             }
+            if source_info:
+                chiptune_data["source_info"] = source_info
 
             logger.info(
                 "Chiptune built — melody=%d, harmony=%d, bass=%d sections, drums=%d events",
