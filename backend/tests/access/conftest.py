@@ -61,6 +61,15 @@ async def engine(_schema):
     eng = create_async_engine(settings.database_url, poolclass=NullPool)
     tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
     async with eng.begin() as conn:
+        # A test that crashes mid-request can leave a connection idle in a
+        # transaction (its event loop is gone, so nobody closes it). Drop
+        # those so one failure can't block every later TRUNCATE. The
+        # database is disposable and only this suite uses it.
+        await conn.execute(text(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        ))
+        await conn.execute(text("SET LOCAL lock_timeout = '10s'"))
         await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
     yield eng
     await eng.dispose()

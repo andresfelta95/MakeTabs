@@ -159,3 +159,14 @@ async def test_missing_job_is_404_for_guests(client):
     assert (await client.get("/tabs/nope")).status_code == 404
     assert (await client.get("/tabs/nope/audio")).status_code == 404
     assert (await client.get("/chiptune/nope")).status_code == 404
+
+
+async def test_playlist_routes_declare_require_spotify_user():
+    """Playlists must be gated by the dependency itself, not only by SpotifyClient's own check."""
+    from app.auth import deps
+    from app.main import app
+
+    playlist_routes = [r for r in app.routes if getattr(r, "path", "").startswith("/spotify/playlists")]
+    assert len(playlist_routes) == 2
+    for route in playlist_routes:
+        assert deps.require_spotify_user in [d.call for d in route.dependant.dependencies], route.path
