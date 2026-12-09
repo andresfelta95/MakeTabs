@@ -11,10 +11,12 @@ import {
 } from "../api/folders";
 import type { FolderItemType } from "../types";
 
-export function useFolders() {
+/** Folders are account-only: pass `enabled={!!user}`. */
+export function useFolders(enabled = true) {
   return useQuery({
     queryKey: ["folders"],
     queryFn: getFolders,
+    enabled,
     staleTime: 30_000,
   });
 }
@@ -27,10 +29,11 @@ export function useFolder(folderId: string | null, itemType: FolderItemType) {
   });
 }
 
-export function useMemberships(itemType: FolderItemType) {
+export function useMemberships(itemType: FolderItemType, enabled = true) {
   return useQuery({
     queryKey: ["folder-memberships", itemType],
     queryFn: () => getMemberships(itemType),
+    enabled,
     staleTime: 30_000,
   });
 }
