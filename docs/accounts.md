@@ -1,0 +1,223 @@
+# Accounts & guest mode — design and contract
+
+Status: **in build** (2026-12-08). Branch `feat/accounts`.
+
+This file is the contract between three workstreams (backend auth, backend
+access/catalog, frontend). If you need to change an interface below, change
+this file in the same commit and say so in your report.
+
+## Goals
+
+1. **Guests** can open the site without signing in and **play what already
+   exists**: browse the tab and 16-bit libraries, open any finished tab or
+   chiptune, play it, download its audio. Guests **cannot request** new tabs or
+   chiptunes, search Spotify, or use folders. Every "generate" action shows a
+   sign-in prompt instead.
+2. **Accounts** through four doors, all landing on the same `users` row:
+   - **Email, passwordless**: enter an email, get a 6-digit code and a magic
+     link; either one signs you in. No passwords are ever stored.
+   - **Google** (OpenID Connect).
+   - **Apple** (Sign in with Apple, OIDC). Built and tested, but **off** until
+     the Apple credentials exist (see "Apple" below).
+   - **Spotify** (existing). Also linkable from the account page so an
+     email/Google/Apple user can import playlists.
+3. **Account protection**: server-side revocable sessions, rate limits,
+   CSRF protection, no account enumeration, an auth audit log, session list,
+   "sign out everywhere", unlink providers, delete account.
+4. **Post-quantum posture** (see the section below).
+
+Why this matters beyond guests: Spotify apps in development mode only let a
+small allow-list of Spotify users sign in, so today almost nobody *can* log in.
+Email and Google remove that ceiling.
+
+## Post-quantum posture
+
+What a quantum computer breaks is classical public-key crypto (RSA, ECDH,
+ECDSA). Symmetric crypto and hashes only lose about half their bits (Grover),
+so 256-bit keys stay safe. The design follows from that:
+
+| Layer | Choice | PQ status |
+|---|---|---|
+| Browser ↔ Cloudflare edge | TLS 1.3, hybrid **X25519MLKEM768** (verified `kex=X25519MLKEM768` on tabs.paisbru.com) | PQ |
+| Cloudflare ↔ origin | cloudflared tunnel over QUIC (post-quantum key agreement by default) | PQ |
+| Sessions | Opaque 256-bit random tokens; DB stores only SHA-256 of the token. **No JWTs, no RSA/ECDSA signatures of our own.** | PQ (symmetric only) |
+| Email codes / magic links | 256-bit link token, 6-digit code; both stored as **HMAC-SHA-256** with a server pepper; 15 min, single use, 5 attempts | PQ |
+| Secrets at rest (OAuth refresh tokens) | **AES-256-GCM** with versioned keys, replacing Fernet (AES-128-CBC) | PQ |
+| OAuth state / PKCE verifier | Stored server-side (`oauth_states`), looked up by SHA-256 of the state | PQ |
+| Passwords | None — passwordless by design | n/a |
+
+Honest limits: Google and Apple sign their ID tokens with RS256 / ES256. We
+verify those signatures (we can't change them) and fetch the keys over PQ TLS.
+Passkeys/WebAuthn are still ECDSA-only industry-wide, so they're out of scope.
+
+## Data model (owner: backend-auth)
+
+- `users`: `spotify_id`, `access_token_enc`, `refresh_token_enc`,
+  `token_expires_at` become **nullable**. Add `email_normalized` (unique,
+  lowercased + trimmed), `email_verified_at`, `last_login_at`.
+- `auth_identities`: `user_id` (FK, cascade), `provider` (`google` | `apple` |
+  `spotify`), `subject` (provider's stable user id), `email`, `created_at`.
+  Unique `(provider, subject)`.
+- `sessions`: `id`, `token_hash` (unique), `user_id`, `created_at`,
+  `last_seen_at`, `expires_at` (absolute, 30 days), idle timeout 7 days,
+  `user_agent`, `ip`, `revoked_at`.
+- `oauth_states`: `state_hash`, `provider`, `code_verifier_enc`, `nonce`,
+  `next_path`, `link_user_id` (nullable — set when linking a provider to a
+  signed-in account), `expires_at` (10 min), `consumed_at`.
+- `email_login_tokens`: `email_normalized`, `token_hash`, `code_hash`,
+  `attempts`, `expires_at`, `consumed_at`, `ip`.
+- `auth_events`: `user_id` (nullable), `event`, `provider`, `ip`,
+  `user_agent`, `created_at`. Also the source for rate limiting.
+
+Account linking rule: a provider identity links to an existing user **only**
+by a **verified** email (`email_verified` true from Google/Apple, or a
+completed email login). Spotify does not assert verified emails, so Spotify
+never auto-links; it links explicitly from the account page.
+
+## Backend interface (Python)
+
+`app/auth/deps.py` — owner: backend-auth; everyone else only imports:
+
+```python
+async def get_optional_user(request, db) -> User | None   # never raises
+async def get_current_user(request, db) -> User           # 401 {"detail": "auth_required"}
+async def require_spotify_user(request, db) -> User       # 401 as above; 403 {"detail": "spotify_not_linked"}
+```
+
+`app.routes.auth.get_current_user` stays importable for compatibility.
+
+## HTTP API (paths as the backend sees them; the browser prefixes `/api`)
+
+### Auth (owner: backend-auth)
+
+| Method & path | Who | Notes |
+|---|---|---|
+| `GET /auth/me` | any | 200 `MeOut` or 401 for guests |
+| `GET /auth/providers` | any | `{"email": bool, "google": bool, "apple": bool, "spotify": bool}` — which are configured |
+| `POST /auth/email/start` `{email, next?}` | any | **Always** 202 `{"sent": true}` (no enumeration). Sends code + link `FRONTEND_URL/auth/email?token=…` |
+| `POST /auth/email/verify` `{email, code}` or `{token}` | any | 200 `MeOut` + session cookie; 400 `{"detail": "invalid_code"}` / `"expired"` / `"too_many_attempts"` |
+| `GET /auth/google/login?next=/path` | any | 302 to Google. `redirect_uri` = `FRONTEND_URL/api/auth/google/callback` |
+| `GET /auth/google/callback` | Google | Sets cookie, 302 to `FRONTEND_URL{next}`; on failure 302 `/login?error=<code>` |
+| `GET /auth/apple/login?next=/path` | any | 302 to Apple, `response_mode=form_post` |
+| `POST /auth/apple/callback` | Apple | form_post; same redirect behaviour as Google (303) |
+| `GET /auth/login` (alias `/auth/spotify/login`) `?next=&link=1` | any | 302 to Spotify (existing flow, state now server-side) |
+| `POST /auth/exchange` `{code, state}` | frontend `/callback` | unchanged contract; returns `MeOut` |
+| `POST /auth/logout` | user | revokes current session. (`GET` kept one release for old clients) |
+| `GET /auth/sessions` | user | `[{id, created_at, last_seen_at, user_agent, current}]` |
+| `DELETE /auth/sessions/{id}` | user | revoke one |
+| `POST /auth/sessions/revoke-others` | user | sign out everywhere else |
+| `GET /auth/link/{provider}` | user | starts OAuth with `link_user_id` set (google/apple/spotify) |
+| `DELETE /auth/identities/{provider}` | user | 409 `{"detail": "last_sign_in_method"}` if it's the only way in |
+| `DELETE /auth/account` | user | deletes the user, identities, sessions, folders and request history (generated tabs/chiptunes stay — they're shared catalog) |
+
+`MeOut`:
+
+```json
+{
+  "id": "uuid",
+  "display_name": "string|null",
+  "email": "string|null",
+  "email_verified": true,
+  "providers": ["email", "google", "apple", "spotify"],
+  "has_spotify": true,
+  "spotify_id": "string|null",
+  "created_at": "iso"
+}
+```
+
+Login error codes (`/login?error=`): `oauth_failed`, `state_invalid`,
+`email_unverified`, `already_linked`, `provider_disabled`.
+
+### Access rules (owner: backend-access)
+
+| Endpoint | Guest | Account | Spotify linked |
+|---|---|---|---|
+| `GET /catalog/tabs?q=&limit=&offset=` → `{items: TabJobOut[], total}` | ✅ | ✅ | ✅ |
+| `GET /catalog/chiptunes?q=&limit=&offset=` → `{items: ChiptuneJobOut[], total}` | ✅ | ✅ | ✅ |
+| `GET /tabs/{id}`, `GET /tabs/{id}/audio`, `GET /chiptune/{id}` | ✅ | ✅ | ✅ |
+| `GET /tabs/statuses` | ✅ | ✅ | ✅ |
+| `POST /tabs/generate`, `POST /chiptune/generate` | 401 | ✅ | ✅ |
+| `GET /tabs/history`, `GET /chiptune/history` | 401 | ✅ | ✅ |
+| `/folders/*` | 401 | ✅ | ✅ |
+| `GET /spotify/search`, `GET /spotify/tracks/{id}` | 401 | ✅ (app token) | ✅ |
+| `GET /spotify/playlists*` | 401 | 403 `spotify_not_linked` | ✅ |
+
+The catalog lists **done** generations only, one per track (latest), newest
+first, `q` matching title or artist (case-insensitive). Search and track
+lookups for accounts without Spotify use the **client-credentials** app token
+(`app/services/spotify_app_client.py`, cached until expiry).
+
+## Cookies, CSRF, rate limits (owner: backend-auth)
+
+- Session cookie `__Host-mt_session` (dev over http: `mt_session`):
+  `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`. New token on every sign-in.
+- Every non-GET/HEAD/OPTIONS request must carry an `Origin` (or `Referer`)
+  matching `FRONTEND_URL`, except `POST /auth/apple/callback` (protected by
+  state). Mismatch → 403 `{"detail": "bad_origin"}`.
+- Client IP: `CF-Connecting-IP`, else the socket address.
+- Limits: email start 5/hour per email and 20/hour per IP; verify 5 attempts
+  per token and 30/hour per IP; OAuth starts 30/hour per IP. Exceeded → 429
+  `{"detail": "rate_limited"}`.
+- Email via the Resend HTTP API (`RESEND_API_KEY`, `EMAIL_FROM`). Without a
+  key in development, log the code instead of sending.
+
+## Frontend (owner: web)
+
+- No route requires auth except `/account`. `useAuth()` exposes
+  `{user, isGuest, isLoading, hasSpotify}`.
+- `/login`: "Continue with Google", "Continue with Apple" (only if
+  `/auth/providers` says so), "Continue with Spotify", and an email field →
+  code entry (6 boxes, paste-friendly) with "or click the link we sent".
+  Reads `?next=` and `?error=`.
+- `/auth/email?token=…`: verifies the magic link, then goes to `next`.
+- Guest landing: catalog search over the libraries + a clear "sign in to
+  request any song" call to action. Signed-in landing: as today (Spotify
+  search; playlists only when `hasSpotify`, otherwise a "Connect Spotify"
+  card).
+- Every generate/save-to-folder control, for guests, opens one shared
+  `SignInPrompt` dialog (accessible: focus trap, Esc, labelled) that sends
+  them to `/login?next=<current path>`.
+- `/account`: profile, linked sign-in methods (link/unlink), active sessions
+  (revoke one, sign out everywhere), delete account (typed confirmation).
+- 401 `auth_required` from any call → open `SignInPrompt`; 403
+  `spotify_not_linked` → "Connect Spotify" prompt.
+- Security headers in `frontend/nginx.conf`: CSP, HSTS, `nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `frame-ancestors 'none'`.
+
+## Configuration
+
+New env (`/home/server_pc/docker/maketabs.env`):
+
+```
+ENCRYPTION_KEY_V2=        # 32 random bytes, base64 (AES-256-GCM)
+AUTH_PEPPER=              # 32 random bytes, base64 (HMAC for codes/tokens)
+RESEND_API_KEY=
+EMAIL_FROM=MakeTabs <login@paisbru.com>
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+APPLE_CLIENT_ID=          # the Services ID, e.g. com.paisbru.tabs.web
+APPLE_TEAM_ID=
+APPLE_KEY_ID=
+APPLE_PRIVATE_KEY=        # contents of the .p8 (PEM)
+```
+
+A provider whose settings are empty reports `false` in `/auth/providers` and
+its routes return 404.
+
+## Apple — what it takes
+
+1. An **Apple Developer Program** membership (paid yearly).
+2. An **App ID** with the *Sign in with Apple* capability, then a
+   **Services ID** (this is `APPLE_CLIENT_ID`) configured for the web with
+   domain `tabs.paisbru.com` and return URL
+   `https://tabs.paisbru.com/api/auth/apple/callback`.
+3. A **Sign in with Apple key** (`.p8`, gives `APPLE_KEY_ID`) and your
+   `APPLE_TEAM_ID`. The backend signs a short-lived ES256 client secret from it
+   (Apple caps it at 6 months; we mint a fresh one per request).
+4. **Private email relay**: users can hide their email, giving a
+   `…@privaterelay.appleid.com` address. To email them (magic links,
+   notices) register the sending domain/address under *Sign in with Apple for
+   Email Communication*, with SPF and DKIM passing.
+5. Apple sends the user's **name only on the first sign-in**, so it's saved
+   then.
