@@ -1,12 +1,11 @@
 """
 La Cuerda (lacuerda.net) client: Spanish-language chord sheets and tabs.
 
-Used under La Cuerda's written authorization of 2026-12-09
-(docs/permissions/lacuerda.md): automated fetching on end-user request, public
-display of the results, and **at least 5 seconds between consecutive automated
-requests**. This module enforces that delay process-wide and it can't be
-configured lower. Set LACUERDA_ENABLED=false to stop all requests (e.g. if the
-permission is revoked).
+OFF by default. La Cuerda's legal notice limits its transcriptions to private
+use, so this must only be enabled (LACUERDA_ENABLED=true) with confirmed
+permission from La Cuerda — see docs/permissions/lacuerda.md. When enabled it
+fetches only on end-user request and keeps **at least 5 seconds between
+consecutive requests**, process-wide; that delay can't be configured lower.
 
 How songs are found (no API exists; these are the public pages):
   1. Artist page  acordes.lacuerda.net/{artist_slug}/  lists every song as
@@ -40,7 +39,7 @@ logger = logging.getLogger(__name__)
 
 BASE = "https://acordes.lacuerda.net"
 USER_AGENT = (
-    "MakeTabs/1.0 (+https://tabs.paisbru.com; automated access authorized by lacuerda.net)"
+    "MakeTabs/1.0 (+https://tabs.paisbru.com)"
 )
 AGREEMENT_MIN_INTERVAL = 5.0  # seconds, from the authorization agreement
 CACHE_TTL = float(os.environ.get("LACUERDA_CACHE_TTL_SECONDS", str(30 * 24 * 3600)))
@@ -48,7 +47,8 @@ CACHE_DIR = Path(os.environ.get("LACUERDA_CACHE_DIR", "/app/audio/lacuerda-cache
 
 
 def enabled() -> bool:
-    return os.environ.get("LACUERDA_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
+    """Off unless explicitly enabled; see docs/permissions/lacuerda.md."""
+    return os.environ.get("LACUERDA_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 def min_interval() -> float:
