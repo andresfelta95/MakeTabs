@@ -4,9 +4,15 @@ import { SPRITES } from "../lib/sprites";
 
 interface SearchBarProps {
   onSearch: (query: string) => void;
+  placeholder?: string;
+  label?: string;
 }
 
-export default function SearchBar({ onSearch }: SearchBarProps) {
+export default function SearchBar({
+  onSearch,
+  placeholder = "Search songs, artists…",
+  label = "Search songs or artists",
+}: SearchBarProps) {
   const [value, setValue] = useState("");
 
   useEffect(() => {
@@ -26,8 +32,8 @@ export default function SearchBar({ onSearch }: SearchBarProps) {
         type="text"
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        placeholder="Search songs, artists…"
-        aria-label="Search songs or artists"
+        placeholder={placeholder}
+        aria-label={label}
         className="w-full border border-theme bg-card py-4 pl-12 pr-11 text-base
                    text-primary shadow-[0_1px_2px_rgba(0,0,0,0.06),0_8px_24px_-12px_rgba(0,0,0,0.25)]
                    placeholder:text-secondary transition

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import Layout from "../components/Layout";
 import PipelineStatus from "../components/PipelineStatus";
 import TabPlayer from "../components/TabPlayer";
@@ -8,16 +8,25 @@ import PixelSprite from "../components/PixelSprite";
 import { SPRITES } from "../lib/sprites";
 import { useTabJob } from "../hooks/useSpotify";
 import { generateTabs } from "../api/spotify";
+import { useAuth } from "../hooks/useAuth";
+import { useSignInPrompt } from "../components/SignInPrompt";
 import type { GuitarTab, LyricsSection, TabData, TabSection } from "../types";
 
 export default function TabViewer() {
   const { jobId } = useParams<{ jobId: string }>();
   const navigate = useNavigate();
-  const { data: job, isLoading } = useTabJob(jobId ?? null);
+  const { data: job, isLoading, isError } = useTabJob(jobId ?? null);
+  const { user } = useAuth();
+  const prompt = useSignInPrompt();
   const [regenerating, setRegenerating] = useState(false);
 
   async function handleRegenerate() {
     if (!job?.track?.spotify_id || regenerating) return;
+    // Requesting a (re)generation is account-only; guests get the prompt.
+    if (!user) {
+      prompt.open("generate");
+      return;
+    }
     setRegenerating(true);
     try {
       const newJob = await generateTabs(job.track.spotify_id, true);
@@ -25,6 +34,23 @@ export default function TabViewer() {
     } finally {
       setRegenerating(false);
     }
+  }
+
+  if (isError && !job) {
+    return (
+      <Layout>
+        <div className="flex flex-col items-center justify-center gap-3 py-20 text-center" role="alert">
+          <PixelSprite sprite={SPRITES.pick} className="h-10 w-10 text-accent" />
+          <p className="font-pixel text-[10px] text-primary">Couldn't find that one</p>
+          <p className="text-sm text-secondary">
+            It may have been removed, or the link is wrong.{" "}
+            <Link to="/tabs" className="font-semibold text-accent hover:underline">
+              Browse the library
+            </Link>
+          </p>
+        </div>
+      </Layout>
+    );
   }
 
   if (isLoading || !job) {

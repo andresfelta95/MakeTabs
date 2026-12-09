@@ -257,6 +257,31 @@ check runs before any Spotify call.
   `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
   `frame-ancestors 'none'`.
 
+What the frontend assumes of the backend (refinements, as built):
+
+- `next` is always a same-origin relative path (`safeNext()` in
+  `src/lib/safeNext.ts` drops anything else, including `//host`, backslashes
+  and dot-segment tricks). The backend should still validate it.
+- **Magic link**: `/auth/email` reads `next` from its own query string, so the
+  emailed link should be `FRONTEND_URL/auth/email?token=…&next=<next given to
+  /auth/email/start>` (omit `next` for `/`).
+- **Link flows**: the SPA calls `GET /auth/link/{provider}?next=/account` (or
+  the page you were on). Google/Apple should 302 to `next` afterwards; on
+  failure `/login?error=<code>` is fine (a signed-in visitor sees the message
+  and a link back to the account page).
+- **Spotify**: `/auth/exchange` only returns `MeOut`, so the SPA remembers
+  where to go (and whether it was a link) in `sessionStorage` before leaving
+  for Spotify. If the exchange fails with a `detail` that is a login error
+  code (e.g. `already_linked`) the SPA shows that message; anything else reads
+  as a generic Spotify failure.
+- `/auth/me` answers 401 for guests; it is called with the interceptor off.
+  Any other 401 `auth_required` while the SPA thought you were signed in is
+  treated as an ended session (UI flips to guest, prompt says so).
+- `DELETE /auth/identities/{provider}` is only offered for `google`, `apple`,
+  `spotify`; the email door has no unlink button.
+- Dev: `npm run dev:mock` serves `frontend/dev/mock-api.mjs`, an in-memory
+  mock of this contract (fixed codes/tokens exercise each error).
+
 ## Configuration
 
 New env (`/home/server_pc/docker/maketabs.env`):

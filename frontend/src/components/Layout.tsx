@@ -1,8 +1,7 @@
-import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
-import { logout } from "../api/auth";
-import { useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "../context/ThemeContext";
+import { loginHref } from "../lib/safeNext";
 import PixelSprite from "./PixelSprite";
 import { SPRITES } from "../lib/sprites";
 import { Led } from "./pixel";
@@ -12,37 +11,29 @@ interface LayoutProps {
 }
 
 export default function Layout({ children }: LayoutProps) {
-  const { user } = useAuth();
   const { theme, toggle } = useTheme();
-  const queryClient = useQueryClient();
-
-  const handleLogout = async () => {
-    await logout();
-    queryClient.clear();
-    window.location.href = "/";
-  };
 
   return (
     <div className="min-h-screen bg-base text-primary">
       <header className="sticky top-0 z-10 border-b border-theme bg-elevated/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3">
-          <div className="flex items-center gap-6">
-            <Link to="/" className="flex items-center gap-2.5" aria-label="MakeTabs home">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-6">
+            <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="MakeTabs home">
               <PixelSprite sprite={SPRITES.pick} className="h-6 w-6 text-accent pix-glow" />
-              <span className="font-pixel text-[13px] tracking-tight">
+              <span className="hidden font-pixel text-[13px] tracking-tight md:inline">
                 Make<span className="text-accent">Tabs</span>
               </span>
             </Link>
 
-            <nav className="flex items-center gap-1" aria-label="Main">
+            <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Main">
               <PageLink to="/" label="Home" sprite={SPRITES.amp} />
               <PageLink to="/tabs" label="Tabs" sprite={SPRITES.pick} accent="accent" />
               <PageLink to="/16bit" label="16-bit" sprite={SPRITES.cart} accent="chip" />
             </nav>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-secondary md:flex">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
+            <span className="hidden items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-secondary lg:flex">
               <Led pulse /> rig on
             </span>
             <button
@@ -52,23 +43,13 @@ export default function Layout({ children }: LayoutProps) {
             >
               {theme === "dark" ? <SunIcon /> : <MoonIcon />}
             </button>
-            {user && (
-              <>
-                <span className="hidden text-sm text-secondary sm:block">{user.display_name}</span>
-                <button
-                  onClick={handleLogout}
-                  className="border border-theme px-3 py-1.5 text-sm text-secondary transition-colors hover:border-accent/40 hover:text-primary"
-                >
-                  Log out
-                </button>
-              </>
-            )}
+            <AccountEntry />
           </div>
         </div>
         {/* Amp power-line: a hairline of warm glow under the header */}
         <div className="h-px w-full bg-gradient-to-r from-transparent via-accent/50 to-transparent" />
       </header>
-      <main className="mx-auto max-w-5xl px-6 py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
     </div>
   );
 }
@@ -90,13 +71,54 @@ function PageLink({
       to={to}
       end={to === "/"}
       className={({ isActive }) =>
-        `flex items-center gap-1.5 px-2.5 py-1.5 text-sm font-semibold transition-colors ${
+        `flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-sm font-semibold transition-colors sm:px-2.5 ${
           isActive ? activeColor : "text-secondary hover:bg-card-hover hover:text-primary"
         }`
       }
     >
-      <PixelSprite sprite={sprite} className="h-4 w-4 shrink-0" />
+      {/* Phones get labels only — three sprites plus labels don't fit at 375px. */}
+      <PixelSprite sprite={sprite} className="hidden h-4 w-4 shrink-0 sm:block" />
       {label}
+    </NavLink>
+  );
+}
+
+/** Signed in: your initial + name, linking to /account. Guests: "Sign in". */
+function AccountEntry() {
+  const { user, isLoading } = useAuth();
+  const location = useLocation();
+
+  if (isLoading) return <span className="h-8 w-8" aria-hidden />;
+
+  if (!user) {
+    return (
+      <Link
+        to={loginHref(`${location.pathname}${location.search}`)}
+        className="flex items-center gap-1.5 whitespace-nowrap border border-accent/60 px-2 py-2 font-pixel text-[8px] text-accent sm:px-2.5
+                   transition-colors hover:bg-accent hover:text-on-accent"
+      >
+        Sign in
+      </Link>
+    );
+  }
+
+  const name = user.display_name || user.email || "Account";
+  const initial = name.trim().charAt(0).toUpperCase() || "?";
+  return (
+    <NavLink
+      to="/account"
+      title="Your account"
+      aria-label={`Your account (${name})`}
+      className={({ isActive }) =>
+        `flex items-center gap-2 border py-1 pl-1 pr-1 transition-colors sm:pr-2.5 ${
+          isActive ? "border-accent/60 bg-accent-soft" : "border-theme hover:border-accent/40"
+        }`
+      }
+    >
+      <span aria-hidden className="flex h-6 w-6 items-center justify-center bg-accent font-pixel text-[9px] text-on-accent">
+        {initial}
+      </span>
+      <span className="hidden max-w-[9rem] truncate text-sm text-secondary sm:block">{name}</span>
     </NavLink>
   );
 }
