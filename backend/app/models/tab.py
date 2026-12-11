@@ -21,11 +21,11 @@ class TabGeneration(Base):
     # pending | processing | done | failed
     status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
 
-    # downloading | separating | detecting | transcribing | building
-    # searching_songsterr | fetching_songsterr_meta | fetching_songsterr_tabs | synthesizing_audio
+    # downloading | separating | detecting | transcribing | building | analyzing | synthesizing_audio
     current_step: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    # Where the tab came from: "songsterr" (official) or "ml" (basic-pitch transcription)
+    # Where the tab came from: "lacuerda" or "ml" (basic-pitch transcription).
+    # Old rows may say "songsterr"; those are retired (app/services/retired.py).
     source: Mapped[str] = mapped_column(String, nullable=False, default="ml")
 
     # Structured tab output — see docs/architecture.md for JSON format

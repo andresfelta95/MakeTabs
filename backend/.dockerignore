@@ -1,3 +1,11 @@
 .diag_cache/
 __pycache__/
 *.pyc
+bench/songs/
+bench/cache/
+bench/listen/
+bench/stems/
+bench/cache_stems/
+ext/
+bench/cache_amt/
+bench/_*

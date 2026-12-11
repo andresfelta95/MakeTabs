@@ -23,6 +23,7 @@ from app.auth.deps import get_current_user, get_optional_user
 from app.schemas.chiptune import ChiptuneJobOut, GenerateChiptuneRequest
 from app.services.chiptune_pipeline import CURRENT_ALGORITHM, process_chiptune_job
 from app.services.generation_limit import enforce_generation_limit
+from app.services.retired import RETIRED_MESSAGE, chiptune_is_retired
 from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/chiptune", tags=["chiptune"])
@@ -41,12 +42,13 @@ def _is_stale_pending(created_at: datetime | None) -> bool:
 
 def _job_out(job: ChiptuneGeneration) -> dict:
     track = job.track
+    retired = chiptune_is_retired(job.status, job.algorithm_version)
     return {
         "job_id": job.id,
-        "status": job.status,
+        "status": "failed" if retired else job.status,
         "current_step": job.current_step,
-        "chiptune_data": job.chiptune_data,
-        "error": job.error_message,
+        "chiptune_data": None if retired else job.chiptune_data,
+        "error": RETIRED_MESSAGE if retired else job.error_message,
         "track": {
             "spotify_id": track.spotify_id,
             "title": track.title,

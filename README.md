@@ -7,10 +7,12 @@ Any song → **guitar tabs** & **16-bit chiptunes**, from Spotify.
 1. Connect your Spotify account
 2. Search any song (or browse your playlists)
 3. Pick a format:
-   - **🎸 Tabs** — transcribes the guitar (Songsterr-first, ML fallback: source
-     separation + pitch transcription) into playable tabs with synced playback
-   - **🕹️ 16-bit** — remakes the song as a chiptune (melody/harmony/bass, plus
-     opt-in solo & drums) played on a Web Audio synth
+   - **🎸 Tabs** — transcribes the guitar (source separation + pitch
+     transcription) into playable tabs with synced playback
+   - **🕹️ 16-bit** — our own transcription of the recording, part by part
+     (separated vocals → melody, bass → bass, guitars/keys → harmony, drums →
+     drums), played as a chiptune on a Web Audio synth in the song's own timing —
+     see [docs/ACCURACY.md](docs/ACCURACY.md)
 
 UI is themed as a **"backstage amp-rig, 16-bit"**: warm tube-amber on
 stage-black (amber = tabs, violet = 16-bit), with a pixel-art layer of 16x16
@@ -107,10 +109,9 @@ docker compose -f /home/server_pc/docker/compose/maketabs.yml up -d --build
 |---|---|
 | Spotify OAuth + search / playlists | ✅ done |
 | Audio download (yt-dlp) | ✅ done |
-| **Tabs — Songsterr path** | ✅ 53 tabs generated |
-| **Tabs — ML fallback** (Demucs `htdemucs_6s` → basic-pitch) | ✅ 54 tabs generated, 10 failed |
+| **Tabs — ML** (Demucs `htdemucs_6s` → basic-pitch) | ✅ live |
 | Tab renderer + synced playback (React) | ✅ done |
-| **Chiptunes** (Songsterr path + Demucs 4-stem ML fallback) | ✅ 116 generated, 0 failed |
+| **Chiptunes** (own stem-by-stem transcription, algo 3.1.0) | ✅ on branch `feat/own-transcription` |
 | Personal folders, multi-page library, filters | ✅ done |
 | Lyrics (Genius) | ✅ done |
 
@@ -130,10 +131,12 @@ transcription quality — they'd likely succeed on a re-run. Only 3 are real bug
 There is no resume-on-restart: an in-flight job dies with the container. Chiptunes
 have never failed (116/116).
 
-Both pipelines are **Songsterr-first**: if Songsterr has the song, its MIDI is used
-directly (fast, accurate); otherwise the audio is downloaded and run through source
-separation + transcription. Tab algorithm version is tracked per generation
-(`CURRENT_ALGORITHM`, currently `5.1.1`) so older tabs can be regenerated.
+**MakeTabs no longer uses Songsterr** (2026-12). Chiptunes are transcribed by
+MakeTabs from the recording itself; tabs use the ML path (and La Cuerda when
+enabled). Results built from Songsterr stay in the database but are never
+served: the API reports them as needing regeneration and the catalog leaves
+them out (`backend/app/services/retired.py`). Algorithm versions are tracked per
+generation (`CURRENT_ALGORITHM`) so older results regenerate on request.
 
 Production DB is **PostgreSQL** (`maketabs` on the shared `postgres` container),
 not SQLite — SQLite is the local-dev default only.
@@ -146,4 +149,5 @@ not SQLite — SQLite is the local-dev default only.
 - [ ] Retry / regenerate UI for failed tabs
 - [ ] Fix the 3 real pipeline bugs listed above (numpy shape, Demucs 900 s timeout,
       tuple indexing)
-- [ ] Drums and solo are opt-in per chiptune; no per-instrument mixing UI
+- [ ] Chiptunes: no separate solo voice; weak melody on instrumental songs;
+      no per-instrument mixing UI

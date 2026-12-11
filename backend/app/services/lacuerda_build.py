@@ -3,8 +3,7 @@ Turn a chord sheet aligned to the recording's beats into MakeTabs output:
 
   - tab_data: a strummed rhythm-guitar part on the 16-slot grid, a bass line
     (accompaniment), and the human chord sheet itself for display;
-  - a WAV render of that part (FluidSynth, via tab_audio_renderer);
-  - chiptune harmony (arpeggios) and bass voices on the shared BeatGrid.
+  - a WAV render of that part (FluidSynth, via tab_audio_renderer).
 
 Conventions (same as the rest of MakeTabs): strings are 1–6 from low E to
 high e; a measure is 4 beats × 4 slots; durations are in slots.
@@ -14,7 +13,7 @@ from __future__ import annotations
 
 import io
 
-from app.services.chordsheet import QUALITIES, Chord, ChordSheet
+from app.services.chordsheet import Chord, ChordSheet
 
 SLOTS_PER_BEAT = 4
 BEATS_PER_BAR = 4
@@ -185,28 +184,3 @@ def build_midi_bytes(tab_data: dict) -> bytes:
     mid.save(file=buf)
     return buf.getvalue()
 
-
-def chiptune_harmony_and_bass(
-    labels: list[Chord | None], total_measures: int
-) -> tuple[list[dict], list[dict]]:
-    """Arpeggiated harmony (eighth notes) and a root/fifth bass, one beat per grid beat."""
-    n_measures = max(total_measures, -(-len(labels) // BEATS_PER_BAR), 1)
-    harmony = [{"notes": []} for _ in range(n_measures)]
-    bass = [{"notes": []} for _ in range(n_measures)]
-    for i, chord in enumerate(labels):
-        if chord is None:
-            continue
-        m, beat_in_bar = divmod(i, BEATS_PER_BAR)
-        if m >= n_measures:
-            break
-        slot = beat_in_bar * SLOTS_PER_BEAT
-        iv = QUALITIES[chord.quality]
-        root = 57 + (chord.root - 9) % 12  # A3..G#4, the chiptune harmony register
-        third, fifth = root + iv[1], root + iv[2]
-        arp = [root, fifth, third, fifth] if beat_in_bar % 2 == 0 else [root + 12, fifth, third, fifth]
-        harmony[m]["notes"].append({"pitch": arp[0], "beat": slot, "dur": 2})
-        harmony[m]["notes"].append({"pitch": arp[1], "beat": slot + 2, "dur": 2})
-        b_root = 36 + chord.root % 12
-        b_pitch = b_root + 7 if beat_in_bar == 2 else b_root
-        bass[m]["notes"].append({"pitch": b_pitch, "beat": slot, "dur": 3})
-    return _chunk_sections(harmony, "Section"), _chunk_sections(bass, "Section")

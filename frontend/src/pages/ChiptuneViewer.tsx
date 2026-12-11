@@ -13,9 +13,9 @@ import { useSignInPrompt } from "../components/SignInPrompt";
 
 const STEPS = [
   { key: "downloading",  label: "Downloading audio" },
-  { key: "separating",   label: "Separating stems" },
+  { key: "separating",   label: "Separating instruments" },
   { key: "analyzing",    label: "Analyzing tempo" },
-  { key: "transcribing", label: "Transcribing instruments" },
+  { key: "transcribing", label: "Transcribing the recording" },
   { key: "building",     label: "Building chiptune" },
 ];
 
@@ -169,11 +169,17 @@ export default function ChiptuneViewer() {
                   .flatMap(m => m.notes).length,
                 sprite: SPRITES.waveSquare,
               },
-              {
-                label: "Drum events",
-                value: job.chiptune_data.tracks.drums.patterns.length,
-                sprite: SPRITES.waveNoise,
-              },
+              job.chiptune_data.accuracy
+                ? {
+                    label: "Notes found in the audio",
+                    value: `${Math.round(job.chiptune_data.accuracy.supported * 100)}%`,
+                    sprite: SPRITES.waveTriangle,
+                  }
+                : {
+                    label: "Drum events",
+                    value: job.chiptune_data.tracks.drums.patterns.length,
+                    sprite: SPRITES.waveNoise,
+                  },
             ].map(stat => (
               <div key={stat.label} className="relative border border-theme bg-card p-4 text-center">
                 <span

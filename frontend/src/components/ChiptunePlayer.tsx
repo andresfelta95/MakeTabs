@@ -36,6 +36,7 @@ function getPulseWave(ac: BaseAudioContext): PeriodicWave {
 interface ScheduledDrum {
   time: number;
   type: "kick" | "snare" | "hihat";
+  vel: number;
 }
 
 function buildTonalTimeline(
@@ -58,12 +59,16 @@ function buildTonalTimeline(
   for (const section of track.sections) {
     for (let mi = 0; mi < section.measures.length; mi++) {
       for (const n of section.measures[mi].notes) {
+        // Transcribed songs carry the exact time, length and loudness heard in
+        // the recording; older data only has the constant-BPM grid.
+        const exact = n.t !== undefined && n.len !== undefined;
         notes.push({
-          time: cursor + mi * measureDur + (n.beat ?? 0) * beatDur,
+          time: exact ? n.t! : cursor + mi * measureDur + (n.beat ?? 0) * beatDur,
           midi: n.pitch,
           waveform: osc,
-          duration: (n.dur ?? 1.8) * beatDur,
-          gain: gainLevel,
+          duration: exact ? n.len! : (n.dur ?? 1.8) * beatDur,
+          // Quiet notes stay quieter, but never vanish under the mix.
+          gain: n.vel !== undefined ? gainLevel * (0.45 + 0.55 * n.vel) : gainLevel,
         });
       }
     }
@@ -82,8 +87,13 @@ function buildDrumTimeline(
   const measureDur = 4 * quarterDur;
   const beatDur = measureDur / BEATS_PER_MEASURE;
 
+  // Transcribed songs carry each hit's exact time and loudness from the drum track.
   return patterns
-    .map(p => ({ time: p.measure * measureDur + p.beat * beatDur, type: p.type }))
+    .map(p => ({
+      time: p.t ?? p.measure * measureDur + p.beat * beatDur,
+      type: p.type,
+      vel: p.vel ?? 1,
+    }))
     .sort((a, b) => a.time - b.time);
 }
 
@@ -141,39 +151,68 @@ function playTone(ac: AudioContext, out: AudioNode, note: ScheduledNote, when: n
   osc.stop(when + dur + 0.02);
 }
 
-function playDrum(ac: AudioContext, out: AudioNode, type: "kick" | "snare" | "hihat", when: number) {
-  const gain = ac.createGain();
-  gain.connect(out);
+// One second of white noise per AudioContext: the chip noise channel.
+const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
+function getNoise(ac: BaseAudioContext): AudioBuffer {
+  let b = noiseCache.get(ac);
+  if (!b) {
+    b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    noiseCache.set(ac, b);
+  }
+  return b;
+}
 
+function noiseBurst(ac: AudioContext, out: AudioNode, when: number, dur: number, level: number,
+                    filter: BiquadFilterType, freq: number) {
+  const src = ac.createBufferSource();
+  src.buffer = getNoise(ac);
+  const f = ac.createBiquadFilter();
+  f.type = filter;
+  f.frequency.value = freq;
+  const g = ac.createGain();
+  src.connect(f);
+  f.connect(g);
+  g.connect(out);
+  g.gain.setValueAtTime(level, when);
+  g.gain.exponentialRampToValueAtTime(0.0008, when + dur);
+  src.start(when, Math.random() * 0.5);
+  src.stop(when + dur + 0.01);
+}
+
+/** Chip drums. Same recipes as bench/real_songs.py's renderer. */
+function playDrum(ac: AudioContext, out: AudioNode, type: "kick" | "snare" | "hihat", when: number, vel = 1) {
+  const v = 0.35 + 0.65 * vel;
   if (type === "kick") {
+    // Pitch-dropping sine thump.
     const osc = ac.createOscillator();
-    osc.connect(gain);
+    const g = ac.createGain();
+    osc.connect(g);
+    g.connect(out);
     osc.type = "sine";
     osc.frequency.setValueAtTime(150, when);
-    osc.frequency.exponentialRampToValueAtTime(0.01, when + 0.4);
-    gain.gain.setValueAtTime(0.8, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.4);
+    osc.frequency.exponentialRampToValueAtTime(45, when + 0.12);
+    g.gain.setValueAtTime(0.8 * v, when);
+    g.gain.exponentialRampToValueAtTime(0.001, when + 0.3);
     osc.start(when);
-    osc.stop(when + 0.4);
+    osc.stop(when + 0.31);
   } else if (type === "snare") {
-    const noise = ac.createOscillator();
-    noise.connect(gain);
-    noise.type = "sawtooth";
-    noise.frequency.value = 100;
-    gain.gain.setValueAtTime(0.15, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.15);
-    noise.start(when);
-    noise.stop(when + 0.15);
+    // Noise crack plus a short tonal body.
+    noiseBurst(ac, out, when, 0.16, 0.32 * v, "highpass", 1200);
+    const body = ac.createOscillator();
+    const g = ac.createGain();
+    body.connect(g);
+    g.connect(out);
+    body.type = "triangle";
+    body.frequency.value = 185;
+    g.gain.setValueAtTime(0.22 * v, when);
+    g.gain.exponentialRampToValueAtTime(0.001, when + 0.08);
+    body.start(when);
+    body.stop(when + 0.09);
   } else {
-    // hi-hat: short high-freq square burst
-    const hh = ac.createOscillator();
-    hh.connect(gain);
-    hh.type = "square";
-    hh.frequency.value = 8000;
-    gain.gain.setValueAtTime(0.05, when);
-    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
-    hh.start(when);
-    hh.stop(when + 0.05);
+    // Hi-hat: a short tick of bright noise.
+    noiseBurst(ac, out, when, 0.05, 0.1 * v, "highpass", 7000);
   }
 }
 
@@ -253,7 +292,7 @@ async function renderToWav(
     for (const note of bass) playTone(ac, out, note, note.time);
   }
   if (!muted.drums) {
-    for (const drum of drums) playDrum(ac, out, drum.type, drum.time);
+    for (const drum of drums) playDrum(ac, out, drum.type, drum.time, drum.vel);
   }
 
   const rendered = await offlineAC.startRendering();
@@ -264,10 +303,10 @@ export default function ChiptunePlayer({ data, title }: ChiptunePlayerProps) {
   const [status, setStatus]       = useState<State>("idle");
   const [progress, setProgress]   = useState(0);
   const [exporting, setExporting] = useState(false);
-  // Drums stay muted by default (unchanged). The solo/lead voice is ON so the
-  // guitar solo is heard; mute it with its toggle if undesired.
+  // Transcribed songs take their drums from the real drum track, so they play
+  // by default. Older data's drums were guessed and stay muted until asked for.
   const [muted, setMuted]         = useState<Record<string, boolean>>({
-    melody: false, harmony: false, lead: false, bass: false, drums: true,
+    melody: false, harmony: false, lead: false, bass: false, drums: data.source !== "transcribed",
   });
 
   const acRef        = useRef<AudioContext | null>(null);
@@ -364,7 +403,7 @@ export default function ChiptunePlayer({ data, title }: ChiptunePlayerProps) {
       while (dIdxRef.current < drums.length && drums[dIdxRef.current].time <= songHorizon) {
         const drum = drums[dIdxRef.current];
         const when = Math.max(songStartRef.current + (drum.time - offsetRef.current), now + 0.005);
-        if (when < horizon + 0.1) playDrum(ac, out, drum.type, when);
+        if (when < horizon + 0.1) playDrum(ac, out, drum.type, when, drum.vel);
         dIdxRef.current++;
       }
     } else {

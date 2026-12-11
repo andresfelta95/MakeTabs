@@ -145,8 +145,8 @@ export interface TabJob {
   current_step: string | null;
   has_guitar: boolean | null;
   tab_data: TabData | null;
-  /** "songsterr" = official tab; "lacuerda" = La Cuerda chords timed to the recording; "ml" = auto-transcribed. */
-  source?: "songsterr" | "lacuerda" | "ml" | null;
+  /** "lacuerda" = La Cuerda chords timed to the recording; "ml" = auto-transcribed. */
+  source?: "lacuerda" | "ml" | null;
   error: string | null;
   track: Track | null;
   created_at: string;
@@ -174,6 +174,12 @@ export interface ChiptuneNote {
   pitch: number; // MIDI note number
   beat: number;  // 0–15 (sixteenth-note slot within measure)
   dur?: number;  // duration in beat slots (e.g. 2 = two slots)
+  /** Exact start in seconds, as heard in the recording (transcribed songs). Playback uses this over beat. */
+  t?: number;
+  /** Exact length in seconds. */
+  len?: number;
+  /** Loudness 0–1 measured from the recording. */
+  vel?: number;
 }
 
 export interface ChiptuneMeasure {
@@ -189,6 +195,10 @@ export interface DrumEvent {
   measure: number;
   beat: number;
   type: "kick" | "snare" | "hihat";
+  /** Exact time in seconds from the drum track (transcribed songs). */
+  t?: number;
+  /** Loudness 0–1 of the hit. */
+  vel?: number;
 }
 
 export interface ChiptuneTonalTrack {
@@ -203,8 +213,12 @@ export interface ChiptuneDrumTrack {
 
 export interface ChiptuneData {
   bpm: number;
-  /** "songsterr" = official tab; "lacuerda" = La Cuerda chords + stems; "ml" = transcribed from audio. */
-  source?: "songsterr" | "lacuerda" | "ml";
+  /** "transcribed" = MakeTabs' own transcription of the full recording (current);
+   *  older values only appear on retired rows, which the API never returns. */
+  source?: "transcribed" | "lacuerda" | "ml";
+  /** Self-check against the recording: share of note-time whose pitch is present
+   *  in the audio, and share of tonal moments whose main pitch class is played. */
+  accuracy?: { supported: number; coverage: number; notes: number; drum_hits?: number };
   source_info?: SourceInfo;
   tracks: {
     melody: ChiptuneTonalTrack;

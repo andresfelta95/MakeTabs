@@ -91,14 +91,14 @@ async def make_track(db, title="Song", artist="Band", spotify_id=None) -> Track:
     return track
 
 
-async def make_tab(db, track, status="done", age_minutes=0, algorithm=None, tab_data=None) -> TabGeneration:
+async def make_tab(db, track, status="done", age_minutes=0, algorithm=None, tab_data=None, source="ml") -> TabGeneration:
     created = _now() - timedelta(minutes=age_minutes)
     gen = TabGeneration(
         track_id=track.id, status=status, created_at=created,
         completed_at=created + timedelta(seconds=30) if status == "done" else None,
         algorithm_version=algorithm or tab_routes.CURRENT_ALGORITHM,
         tab_data=tab_data if tab_data is not None else ({"heavy": True} if status == "done" else None),
-        source="ml",
+        source=source,
     )
     db.add(gen)
     await db.commit()

@@ -168,7 +168,7 @@ function GuestHome({ query, isSearching }: { query: string; isSearching: boolean
           title="Guitar Tabs"
           accent="accent"
           count={tabs.data?.total}
-          body="Human-quality transcriptions (Songsterr-first) rendered as playable tabs with synced audio."
+          body="Songs transcribed into playable guitar tabs with synced audio."
           cta="Browse Tabs"
         />
         <FormatCard
@@ -177,7 +177,7 @@ function GuestHome({ query, isSearching }: { query: string; isSearching: boolean
           title="16-bit"
           accent="chip"
           count={chips.data?.total}
-          body="Songs remade as chiptunes — square melody, sawtooth harmony, triangle bass, opt-in solo & drums."
+          body="Songs transcribed from the recording into chiptunes — square melody, sawtooth harmony, triangle bass, in the song's own timing."
           cta="Browse 16-bit"
         />
       </section>
@@ -447,7 +447,7 @@ function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSea
               title="Guitar Tabs"
               accent="accent"
               count={history?.length}
-              body="Human-quality transcriptions (Songsterr-first) rendered as playable tabs with synced audio. Your whole collection, with filters and personal folders."
+              body="Songs transcribed into playable guitar tabs with synced audio. Your whole collection, with filters and personal folders."
               cta="Open my Tabs"
             />
             <FormatCard
@@ -456,7 +456,7 @@ function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSea
               title="16-bit"
               accent="chip"
               count={chiptuneHistory?.length}
-              body="Every song remade as a chiptune — square melody, sawtooth harmony, triangle bass, opt-in solo & drums. Arcade-cab energy, on demand."
+              body="Every song transcribed from the recording into a chiptune — square melody, sawtooth harmony, triangle bass, in the song's own timing. Arcade-cab energy, on demand."
               cta="Open my 16-bit"
             />
           </section>

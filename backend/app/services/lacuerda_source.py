@@ -1,9 +1,8 @@
 """
-La Cuerda as a source for the tab and chiptune pipelines.
+La Cuerda as a source for the tab pipeline.
 
-Order in both pipelines: Songsterr (exact notes) → La Cuerda (human chords,
-timed from the recording) → ML transcription. A Songsterr rate limit no longer
-ends the job if La Cuerda has the song.
+Order: La Cuerda (human chords, timed from the recording; off unless
+LACUERDA_ENABLED) → ML transcription.
 """
 
 from __future__ import annotations

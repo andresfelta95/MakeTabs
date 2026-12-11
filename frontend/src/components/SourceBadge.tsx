@@ -2,16 +2,20 @@ import type { SourceInfo } from "../types";
 
 /**
  * Says where a tab or 16-bit remake came from:
- *  - songsterr: the official human-made tab
- *  - lacuerda:  a La Cuerda chord sheet, timed against the recording (links to it)
- *  - ml:        the audio-transcription fallback, which can be noticeably off
+ *  - transcribed: a 16-bit song transcribed by MakeTabs from the full recording,
+ *                 keeping only notes the audio proves
+ *  - lacuerda:    a La Cuerda chord sheet, timed against the recording (links to it)
+ *  - ml:          a tab transcribed from the separated guitar, which can be noticeably off
  */
 export default function SourceBadge({ source, info }: { source?: string | null; info?: SourceInfo | null }) {
   const base = "flex shrink-0 items-center gap-1.5 border px-2 py-1 font-pixel text-[8px]";
-  if (source === "songsterr") {
+  if (source === "transcribed") {
     return (
-      <span className={`${base} border-theme text-secondary`} title="Built from the official Songsterr tab">
-        Official tab
+      <span
+        className={`${base} border-chip/40 text-chip`}
+        title="Transcribed by MakeTabs from the recording. Only notes the audio clearly contains are kept, at the times they are played."
+      >
+        Transcribed from the recording
       </span>
     );
   }
@@ -39,7 +43,7 @@ export default function SourceBadge({ source, info }: { source?: string | null; 
     return (
       <span
         className={`${base} border-amber-500/50 bg-amber-500/10 text-amber-500`}
-        title="Not on Songsterr or La Cuerda, so it was transcribed from the recording. Expect wrong notes and timing."
+        title="Transcribed from the separated guitar track. Expect wrong notes and timing."
       >
         Auto-transcribed · may not match
       </span>

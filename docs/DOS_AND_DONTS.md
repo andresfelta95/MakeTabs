@@ -19,8 +19,9 @@ chiptune pipeline or deploying.
   docker compose -f docker/compose/maketabs.yml up -d --force-recreate maketabs-backend maketabs-frontend
   ```
 - **DO bump `CURRENT_ALGORITHM`** (`backend/app/services/chiptune_pipeline.py`)
-  whenever you change chiptune **output** logic — **including the Songsterr
-  converter `songsterr_to_chiptune.py`**, not just the ML pipeline.
+  whenever you change chiptune **output** logic — any setting in
+  `stem_transcriber.py` (`Params`, `MELODY_LINE`, `BASS_LINE`) or
+  `chiptune_builder.py`. Never reuse 2.x versions (they mark retired rows).
   `routes/chiptune.py` only regenerates a stored job when
   `job.algorithm_version != CURRENT_ALGORITHM`. Forget the bump and you'll see
   "nothing changed" because the cached job is served.
@@ -56,23 +57,25 @@ chiptune pipeline or deploying.
 
 ## Chiptune model facts (so you don't relearn them)
 
-- chiptune_data tonal channels + drums: `melody` (square, = vocals),
-  `harmony` (sawtooth, = rhythm guitar), `bass` (triangle), `drums` (noise),
-  and an **optional `lead`** (pulse, = lead-guitar solo) — see below.
-- The harmony channel also folds an instrumental-section solo *into* itself
-  (`_feature_instrumental_runs`), where it tends to get buried under the rhythm.
-- `lead` / solo voice (added 2026-06-15, algo `2.5.1`): an **add-only** voice
-  carrying the Songsterr lead-guitar's single-note line (`_solo_line_sections`
-  keeps mono slots, drops chord slots so it's the solo not the rhythm). It does
-  NOT modify melody/harmony/bass — they're computed by the original code and the
-  solo is appended. Only emitted when there's a lead-named track with ≥8 solo
-  notes. Player plays it on a 25%-duty pulse with a "Solo" mute toggle, on by
-  default. ML path does NOT produce a lead (one mixed guitar stem can't be split).
-  **This is the model for how to change this pipeline:** one isolated, additive,
-  reversible change, deployed and listened to on its own.
-- Songsterr path is tried first (human-transcribed); ML (Demucs + basic-pitch)
-  is the fallback. Demucs gives ONE mixed guitar stem — you cannot split lead
-  from rhythm within it.
+- Since algo `3.1.0` (2026-12) chiptunes are **MakeTabs' own transcription,
+  part by part from Demucs stems** (no Songsterr): vocals → `melody` (square),
+  bass → `bass` (triangle), guitar+piano+other → `harmony` (sawtooth, via
+  basic-pitch), drums → `drums` (noise, kick/snare/hi-hat). See
+  `stem_transcriber.py` and docs/ACCURACY.md.
+- `3.0.0` (full mix, no separation) was accurate but unmusical: half the song
+  missing, blips, no drums. Don't go back to it.
+- Every note and drum hit carries its exact time in seconds (`t`, `len`) and
+  loudness (`vel`); the player uses those. `beat`/`dur`/`measure` are only the
+  display grid. Drums play by default for transcribed songs.
+- **DON'T tune by ear or on real songs alone.** Change settings through
+  `bench/stem_bench.py tune` (generated songs with an exact answer key, tuned
+  on seeds 0–39, reported on 40–59), then check real songs. Record the new
+  numbers in docs/ACCURACY.md.
+- `bench/real_songs.py` runs the production path on real recordings and renders
+  `bench/listen/*_chip.mp3` + `*_overlay.mp3` (left: recording, right: chip) —
+  listen before deploying any change.
+- **This is still the model for changing the pipeline:** one isolated change,
+  measured, deployed and listened to on its own.
 
 ## Safety / rollback
 

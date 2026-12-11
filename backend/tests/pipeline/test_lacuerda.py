@@ -269,27 +269,12 @@ def test_build_tab_data_shape_and_audio():
     assert midi[:4] == b"MThd"
 
 
-def test_chiptune_voices_follow_the_chords():
-    Am = parse_chord("Am")
-    harmony, bass = lacuerda_build.chiptune_harmony_and_bass([Am] * 8, total_measures=2)
-    h = [n for s in harmony for m in s["measures"] for n in m["notes"]]
-    b = [n for s in bass for m in s["measures"] for n in m["notes"]]
-    assert {n["pitch"] % 12 for n in h} <= {9, 0, 4}
-    assert {n["pitch"] % 12 for n in b} <= {9, 4}
-    assert len(b) == 8 and all(0 <= n["beat"] <= 15 for n in h + b)
-
-
 # ── pipeline order ────────────────────────────────────────────────────────────
 
 
-def test_songsterr_limited_but_la_cuerda_has_it(monkeypatch):
+def test_la_cuerda_result_skips_ml(monkeypatch):
     from app.services import audio_pipeline
-    from app.services.songsterr_client import SongsterrRateLimited
 
-    def limited(*a, **k):
-        raise SongsterrRateLimited("tab page")
-
-    monkeypatch.setattr(audio_pipeline, "_try_songsterr", limited)
     monkeypatch.setattr(
         audio_pipeline, "_try_lacuerda",
         lambda *a, **k: {"has_guitar": True, "tab_data": {"bpm": 90}, "source": "lacuerda"},
@@ -299,20 +284,16 @@ def test_songsterr_limited_but_la_cuerda_has_it(monkeypatch):
     assert result["source"] == "lacuerda"
 
 
-def test_songsterr_limited_and_no_la_cuerda_still_fails(monkeypatch):
+def test_no_la_cuerda_goes_to_ml(monkeypatch):
     from app.services import audio_pipeline
-    from app.services.songsterr_client import SongsterrRateLimited
 
-    monkeypatch.setattr(audio_pipeline, "_try_songsterr", lambda *a, **k: (_ for _ in ()).throw(SongsterrRateLimited()))
+    class Reached(Exception):
+        pass
+
+    def download(*a):
+        raise Reached()
+
     monkeypatch.setattr(audio_pipeline, "_try_lacuerda", lambda *a, **k: None)
-    monkeypatch.setattr(audio_pipeline, "_download_audio", lambda *a: pytest.fail("ML must not run"))
-    with pytest.raises(SongsterrRateLimited):
+    monkeypatch.setattr(audio_pipeline, "_download_audio", download)
+    with pytest.raises(Reached):
         audio_pipeline._run_pipeline_sync("Song", "Artist", 1000, lambda s: None, None)
-
-
-def test_songsterr_result_wins_over_la_cuerda(monkeypatch):
-    from app.services import audio_pipeline
-
-    monkeypatch.setattr(audio_pipeline, "_try_songsterr", lambda *a, **k: {"source": "songsterr"})
-    monkeypatch.setattr(audio_pipeline, "_try_lacuerda", lambda *a, **k: pytest.fail("not needed"))
-    assert audio_pipeline._run_pipeline_sync("S", "A", 1000, lambda s: None, None)["source"] == "songsterr"

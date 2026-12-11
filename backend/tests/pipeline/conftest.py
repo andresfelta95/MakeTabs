@@ -1,8 +1,6 @@
-"""Setup for tests/pipeline: Songsterr client and pipeline fallback rules.
+"""Setup for tests/pipeline: source clients and pipeline rules.
 
-No database. Settings get dummy values before the app is imported; the
-Songsterr cache goes to a temp dir and request spacing is turned off unless
-a test turns it on.
+No database. Settings get dummy values before the app is imported.
 """
 
 import base64
@@ -21,15 +19,6 @@ os.environ.setdefault("ENCRYPTION_KEY_V2", base64.b64encode(os.urandom(32)).deco
 os.environ.setdefault("AUTH_PEPPER", base64.b64encode(os.urandom(32)).decode())
 
 from app.services import lacuerda_client as lc  # noqa: E402
-from app.services import songsterr_client as sc  # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def songsterr_sandbox(tmp_path, monkeypatch):
-    monkeypatch.setattr(sc, "CACHE_DIR", tmp_path / "songsterr-cache")
-    monkeypatch.setattr(sc, "PAGE_MIN_INTERVAL", 0.0)
-    monkeypatch.setattr(sc, "_last_page_at", 0.0)
-    yield tmp_path / "songsterr-cache"
 
 
 @pytest.fixture(autouse=True)
