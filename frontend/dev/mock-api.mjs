@@ -259,6 +259,7 @@ const PLAYLISTS = [
   { id: "pl-1", name: "Practice set", track_count: 6, image_url: null },
   { id: "pl-2", name: "Road trip", track_count: 4, image_url: null },
   { id: "pl-3", name: "Chill riffs", track_count: 5, image_url: null },
+  { id: "pl-4", name: "Someone else's mix", track_count: 30, image_url: null, shared: false },
 ];
 
 // ── router ───────────────────────────────────────────────────────────────
@@ -407,6 +408,9 @@ export async function handle(req, res) {
     if (!u.has_spotify) return send(res, 403, { detail: "spotify_not_linked" });
     const pl = path.match(/^\/spotify\/playlists\/([\w-]+)\/tracks$/);
     if (pl) {
+      if (PLAYLISTS.find((p) => p.id === pl[1])?.shared === false) {
+        return send(res, 200, { items: [], total: 0, limit: 50, offset: 0, unavailable: true });
+      }
       const items = Array.from({ length: 5 }, (_, i) => track(i + 10));
       return send(res, 200, { items, total: items.length, limit: 50, offset: 0 });
     }

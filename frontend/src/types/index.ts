@@ -47,6 +47,8 @@ export interface Playlist {
   name: string;
   track_count: number;
   image_url: string | null;
+  /** False for playlists you only follow: Spotify shares their songs only with their owner. */
+  shared?: boolean;
 }
 
 export interface PaginatedPlaylists {
@@ -61,6 +63,8 @@ export interface PaginatedTracks {
   total: number;
   limit?: number;
   offset?: number;
+  /** Spotify would not share this playlist's songs (it isn't yours). */
+  unavailable?: boolean;
 }
 
 export type TabStatus = "pending" | "processing" | "done" | "failed";

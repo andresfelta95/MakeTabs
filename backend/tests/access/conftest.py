@@ -200,9 +200,9 @@ def spotify():
                 "total": 1, "limit": 20, "offset": 0,
             })
         )
-        router.get(url__regex=rf"{SPOTIFY_API_BASE}/playlists/[^/]+/tracks", name="playlist_tracks").mock(
+        router.get(url__regex=rf"{SPOTIFY_API_BASE}/playlists/[^/]+/items", name="playlist_tracks").mock(
             return_value=Response(200, json={
-                "items": [{"track": spotify_track_json("pt1")}], "total": 1, "limit": 20, "offset": 0,
+                "items": [{"item": spotify_track_json("pt1")}], "total": 1, "limit": 20, "offset": 0,
             })
         )
         yield router

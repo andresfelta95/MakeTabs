@@ -13,10 +13,13 @@ interface PlaylistListProps {
  * (Restyled for the pixel layer when it came back into use for accounts.)
  */
 export default function PlaylistList({ playlists, selectedId, onSelect }: PlaylistListProps) {
+  // Your own playlists first: Spotify only shares the songs of those.
+  const ordered = [...playlists].sort((a, b) => Number(b.shared !== false) - Number(a.shared !== false));
   return (
     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-      {playlists.map((playlist) => {
+      {ordered.map((playlist) => {
         const active = selectedId === playlist.id;
+        const shared = playlist.shared !== false;
         return (
           <li key={playlist.id}>
             <button
@@ -25,7 +28,7 @@ export default function PlaylistList({ playlists, selectedId, onSelect }: Playli
               aria-pressed={active}
               className={`flex w-full items-center gap-2.5 border p-2 text-left transition-colors ${
                 active ? "border-accent/70 bg-accent-soft" : "border-theme bg-card hover:bg-card-hover"
-              }`}
+              } ${shared ? "" : "opacity-60"}`}
             >
               {playlist.image_url ? (
                 <img src={playlist.image_url} alt="" className="h-10 w-10 shrink-0 object-cover" />
@@ -39,7 +42,9 @@ export default function PlaylistList({ playlists, selectedId, onSelect }: Playli
                   {playlist.name}
                 </span>
                 <span className="block font-mono text-[10px] text-secondary">
-                  {playlist.track_count} {playlist.track_count === 1 ? "track" : "tracks"}
+                  {shared
+                    ? `${playlist.track_count} ${playlist.track_count === 1 ? "track" : "tracks"}`
+                    : "followed"}
                 </span>
               </span>
             </button>

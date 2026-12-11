@@ -424,6 +424,12 @@ function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSea
                     />
                     {playlistTracksLoading ? (
                       <p className="py-4 font-pixel text-[8px] text-secondary">Loading…</p>
+                    ) : playlistTracks?.unavailable ? (
+                      <p className="text-sm text-secondary">
+                        Spotify only shares the songs of playlists you created or collaborate on, so this one
+                        can&apos;t be opened here. Search for its songs above, or copy them into a playlist of
+                        your own in Spotify.
+                      </p>
                     ) : listTracks.length === 0 ? (
                       <p className="text-sm text-secondary">This playlist is empty.</p>
                     ) : (
