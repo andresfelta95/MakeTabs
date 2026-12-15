@@ -456,6 +456,55 @@ notes_m30 = sections[30 // 4]["measures"][30 % 4]["notes"]
 check("Tab note lands in measure 30", len(notes_m30) == 1, f"got {notes_m30}")
 
 
+# ── Beat durations: dots/tuplets already folded into Songsterr `duration` ────
+import glob
+import json
+import os
+
+from app.services.songsterr_to_tab import (
+    _beat_advance_quarters,
+    _beat_duration_quarters,
+    _measure_quarters,
+)
+
+dq = _beat_duration_quarters
+check("Dotted quarter = 1.5", dq({"type": 4, "dots": 1, "duration": [3, 8]}) == 1.5,
+      f"got {dq({'type': 4, 'dots': 1, 'duration': [3, 8]})}")
+check("Double-dotted half = 3.5", dq({"type": 2, "dots": 2, "duration": [7, 8]}) == 3.5,
+      f"got {dq({'type': 2, 'dots': 2, 'duration': [7, 8]})}")
+check("Triplet eighth = 1/3", abs(dq({"type": 8, "tuplet": 3, "duration": [1, 12]}) - 1 / 3) < 1e-9)
+check("Fallback dotted quarter = 1.5", dq({"type": 4, "dots": 1}) == 1.5)
+check("Fallback double-dotted half = 3.5", dq({"type": 2, "dots": 2}) == 3.5)
+check("Fallback int triplet eighth = 1/3", abs(dq({"type": 8, "tuplet": 3}) - 1 / 3) < 1e-9)
+check("Fallback dict tuplet still works",
+      abs(dq({"type": 8, "tuplet": {"n": 3, "m": 2}}) - 1 / 3) < 1e-9)
+check("Grace note takes no time",
+      _beat_advance_quarters({"graceNote": "onBeat", "duration": [1, 32]}) == 0.0)
+
+# Every voice of every measure in the real cached songs must fill its bar exactly.
+cache = sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".diag_cache", "*.json")))
+if cache:
+    bad, total = [], 0
+    for path in cache:
+        with open(path) as fh:
+            song = json.load(fh)
+        for tr in song.get("tracks", {}).values():
+            for mi, meas in enumerate(tr.get("measures", []) or []):
+                mq = _measure_quarters(meas)
+                for vo in meas.get("voices", []) or []:
+                    beats = vo.get("beats") or []
+                    if not beats:
+                        continue
+                    total += 1
+                    s = sum(_beat_advance_quarters(b) for b in beats)
+                    if abs(s - mq) > 1e-6:
+                        bad.append((os.path.basename(path), tr.get("name"), mi, round(s, 4), mq))
+    check("Cached songs: every voice fills its measure exactly", not bad,
+          f"{len(bad)}/{total} wrong, e.g. {bad[:3]}")
+else:
+    print("[skip] .diag_cache not present — measure-fill check skipped")
+
+
 print()
 if failures:
     print(f"{len(failures)} FAILURES: {failures}")

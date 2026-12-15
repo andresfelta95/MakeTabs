@@ -11,6 +11,8 @@ asyncpg==0.30.0
 # Auth / sessions
 itsdangerous==2.2.0
 cryptography==44.0.0
+# OIDC ID-token verification (Google/Apple) and the Apple ES256 client secret
+PyJWT[crypto]==2.10.1
 
 # HTTP client (Spotify API calls)
 httpx==0.28.0

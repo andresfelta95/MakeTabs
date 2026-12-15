@@ -366,6 +366,7 @@ export default function TabPlayer({ tab, songTitle }: TabPlayerProps) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const OAC: typeof OfflineAudioContext = (window as any).OfflineAudioContext
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ?? (window as any).webkitOfflineAudioContext;
       if (!OAC) {
         setAudioError("Offline rendering not supported");

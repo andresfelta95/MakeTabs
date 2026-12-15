@@ -1,16 +1,25 @@
 """
-Spotify Web API client.
+Spotify Web API client (user token).
 
-Wraps all Spotify API calls, handles token refresh automatically,
-and maps responses to internal schema shapes.
+Wraps all Spotify API calls made with a signed-in user's own OAuth token,
+handles token refresh automatically, and maps responses to internal schema
+shapes. For users without a linked Spotify account, search and track lookups
+go through the app token instead (app/services/spotify_app_client.py).
+
+Error handling shared with the app client:
+- 429 from Spotify: a short Retry-After (<= MAX_INLINE_RETRY_AFTER s) is
+  waited out and retried once; otherwise the caller gets 429
+  {"detail": "spotify_rate_limited"} with the Retry-After header passed on.
+- 401 from Spotify: the token is refreshed and the call retried once; if that
+  still fails, SpotifyAuthError is raised.
 """
 
 import asyncio
 from datetime import datetime, timedelta, timezone
 
 import httpx
+from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 
 from app.config import settings
 from app.models.user import User
@@ -19,22 +28,75 @@ from app.services.token_service import decrypt, encrypt
 SPOTIFY_API_BASE = "https://api.spotify.com/v1"
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 
+# Retry-After values at or below this are waited out in-request (seconds).
+MAX_INLINE_RETRY_AFTER = 2.0
+# Spotify caps search results at 10 for apps in development mode
+SEARCH_LIMIT_CAP = 10
+
+
+class SpotifyAuthError(Exception):
+    """Spotify rejected our credentials (refresh failed, or 401 after a refresh)."""
+
+
+def user_has_spotify(user: User | None) -> bool:
+    """Same rule as app.auth.deps.require_spotify_user: a usable linked Spotify account."""
+    return bool(user is not None and user.spotify_id and user.refresh_token_enc)
+
+
+def retry_after_seconds(response: httpx.Response) -> float:
+    try:
+        return max(0.0, float(response.headers.get("Retry-After", "1")))
+    except ValueError:
+        return 1.0
+
+
+def rate_limited(response: httpx.Response) -> HTTPException:
+    """429 for our own caller, passing Spotify's Retry-After through."""
+    retry_after = retry_after_seconds(response)
+    return HTTPException(
+        status_code=429,
+        detail="spotify_rate_limited",
+        headers={"Retry-After": str(max(1, int(retry_after + 0.999)))},
+    )
+
+
+def raise_for_status(response: httpx.Response, path: str) -> None:
+    if not response.is_success:
+        raise httpx.HTTPStatusError(
+            f"{response.status_code} from {path}: {response.text}",
+            request=response.request,
+            response=response,
+        )
+
+
+def track_not_found(exc: httpx.HTTPStatusError) -> bool:
+    """Spotify answers 400 (invalid id) or 404 (unknown id) for bad track ids."""
+    return exc.response.status_code in (400, 404)
+
 
 class SpotifyClient:
     def __init__(self, user: User, db: AsyncSession):
         self.user = user
         self.db = db
 
-    async def _get_access_token(self) -> str:
+    async def _get_access_token(self, force_refresh: bool = False) -> str:
         """Return a valid access token, refreshing if expired."""
+        if not user_has_spotify(self.user):
+            raise SpotifyAuthError("user has no linked Spotify account")
+
         now = datetime.now(timezone.utc)
         expires_at = self.user.token_expires_at
 
         # Make it timezone-aware if stored as naive datetime
-        if expires_at.tzinfo is None:
+        if expires_at is not None and expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=timezone.utc)
 
-        if expires_at <= now + timedelta(seconds=60):
+        if (
+            force_refresh
+            or not self.user.access_token_enc
+            or expires_at is None
+            or expires_at <= now + timedelta(seconds=60)
+        ):
             await self._refresh_token()
 
         return decrypt(self.user.access_token_enc)
@@ -42,9 +104,9 @@ class SpotifyClient:
     async def _refresh_token(self) -> None:
         refresh_token = decrypt(self.user.refresh_token_enc)
 
-        def _sync_refresh() -> dict:
+        def _sync_refresh() -> httpx.Response:
             with httpx.Client(timeout=30.0) as client:
-                response = client.post(
+                return client.post(
                     SPOTIFY_TOKEN_URL,
                     data={
                         "grant_type": "refresh_token",
@@ -52,10 +114,15 @@ class SpotifyClient:
                     },
                     auth=(settings.spotify_client_id, settings.spotify_client_secret),
                 )
-                response.raise_for_status()
-                return response.json()
 
-        data = await asyncio.to_thread(_sync_refresh)
+        response = await asyncio.to_thread(_sync_refresh)
+        if response.status_code == 429:
+            raise rate_limited(response)
+        if response.status_code in (400, 401):
+            # invalid_grant: the user revoked us or the refresh token expired
+            raise SpotifyAuthError(f"token refresh failed: {response.status_code}")
+        raise_for_status(response, "/api/token")
+        data = response.json()
 
         self.user.access_token_enc = encrypt(data["access_token"])
         self.user.token_expires_at = datetime.now(timezone.utc) + timedelta(
@@ -71,22 +138,32 @@ class SpotifyClient:
     async def _get(self, path: str, params: dict | None = None) -> dict:
         token = await self._get_access_token()
 
-        def _sync_get() -> dict:
+        def _sync_get(bearer: str) -> httpx.Response:
             with httpx.Client(timeout=30.0) as client:
-                response = client.get(
+                return client.get(
                     f"{SPOTIFY_API_BASE}{path}",
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers={"Authorization": f"Bearer {bearer}"},
                     params=params or {},
                 )
-                if not response.is_success:
-                    raise httpx.HTTPStatusError(
-                        f"{response.status_code} from {path}: {response.text}",
-                        request=response.request,
-                        response=response,
-                    )
-                return response.json()
 
-        return await asyncio.to_thread(_sync_get)
+        response = await asyncio.to_thread(_sync_get, token)
+
+        if response.status_code == 401:
+            token = await self._get_access_token(force_refresh=True)
+            response = await asyncio.to_thread(_sync_get, token)
+            if response.status_code == 401:
+                raise SpotifyAuthError(f"401 from {path} after refresh")
+
+        if response.status_code == 429:
+            if retry_after_seconds(response) > MAX_INLINE_RETRY_AFTER:
+                raise rate_limited(response)
+            await asyncio.sleep(retry_after_seconds(response))
+            response = await asyncio.to_thread(_sync_get, token)
+            if response.status_code == 429:
+                raise rate_limited(response)
+
+        raise_for_status(response, path)
+        return response.json()
 
     async def get_profile(self) -> dict:
         return await self._get("/me")
@@ -120,23 +197,25 @@ class SpotifyClient:
         return {"items": tracks, "total": data["total"], "limit": limit, "offset": offset}
 
     async def search_tracks(self, query: str, limit: int = 10, offset: int = 0) -> dict:
-        # Spotify caps search results at 10 for apps in development mode
-        limit = min(limit, 10)
         data = await self._get(
             "/search",
-            {"q": query, "type": "track", "limit": limit, "offset": offset},
+            {"q": query, "type": "track", "limit": min(limit, SEARCH_LIMIT_CAP), "offset": offset},
         )
-        tracks = data["tracks"]
-        return {
-            "items": [_map_track(t) for t in tracks["items"]],
-            "total": tracks["total"],
-            "limit": tracks["limit"],
-            "offset": tracks["offset"],
-        }
+        return map_search(data)
 
     async def get_track(self, spotify_track_id: str) -> dict:
         data = await self._get(f"/tracks/{spotify_track_id}")
         return _map_track(data)
+
+
+def map_search(data: dict) -> dict:
+    tracks = data["tracks"]
+    return {
+        "items": [_map_track(t) for t in tracks["items"] if t is not None],
+        "total": tracks["total"],
+        "limit": tracks["limit"],
+        "offset": tracks["offset"],
+    }
 
 
 def _map_playlist(p: dict) -> dict:

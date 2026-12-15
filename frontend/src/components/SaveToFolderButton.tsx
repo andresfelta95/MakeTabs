@@ -9,6 +9,8 @@ import {
 import type { FolderItemType } from "../types";
 import PixelSprite from "./PixelSprite";
 import { SPRITES } from "../lib/sprites";
+import { useAuth } from "../hooks/useAuth";
+import { useSignInPrompt } from "./SignInPrompt";
 
 interface SaveToFolderButtonProps {
   spotifyId: string;
@@ -17,9 +19,32 @@ interface SaveToFolderButtonProps {
 
 /**
  * Bookmark button rendered over a library card. Opens a popover listing the
- * user's folders; clicking a folder toggles this song in/out of it.
+ * user's folders; clicking a folder toggles this song in/out of it. Folders
+ * are account-only, so for a guest the same button opens the SignInPrompt.
  */
-export default function SaveToFolderButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
+export default function SaveToFolderButton(props: SaveToFolderButtonProps) {
+  const { user } = useAuth();
+  return user ? <AccountSaveButton {...props} /> : <GuestSaveButton />;
+}
+
+function GuestSaveButton() {
+  const prompt = useSignInPrompt();
+  return (
+    <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        onClick={() => prompt.open("folders")}
+        aria-label="Save to folder (sign in required)"
+        title="Sign in to save songs to folders"
+        className="flex h-7 w-7 items-center justify-center bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
+      >
+        <PixelSprite sprite={SPRITES.folder} className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
+
+function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState("");
 

@@ -1,9 +1,34 @@
+/** A way into an account (docs/accounts.md). */
+export type AuthProvider = "email" | "google" | "apple" | "spotify";
+
+/** `MeOut` from `GET /auth/me` — docs/accounts.md. */
 export interface User {
   id: string;
-  spotify_id: string;
   display_name: string | null;
   email: string | null;
+  email_verified: boolean;
+  providers: AuthProvider[];
+  has_spotify: boolean;
+  spotify_id: string | null;
   created_at: string;
+}
+
+/** `GET /auth/providers` — which sign-in doors are configured. */
+export type AuthProviders = Record<AuthProvider, boolean>;
+
+/** One row of `GET /auth/sessions`. */
+export interface AuthSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string;
+  user_agent: string | null;
+  current: boolean;
+}
+
+/** `GET /catalog/{tabs,chiptunes}` — the public library guests can browse. */
+export interface CatalogPage<T> {
+  items: T[];
+  total: number;
 }
 
 export interface Track {

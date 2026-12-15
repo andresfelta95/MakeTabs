@@ -135,5 +135,5 @@ their JSX. Two deliberate non-visual exceptions, both additive:
    translated to match the rest of the app.
 
 Deploying UI changes = rebuild **`maketabs-frontend`** (see `DOS_AND_DONTS.md`).
-`PlaylistList.tsx` is dead code (unimported) and still old-styled — restyle or
-delete it if it ever comes back into use.
+`PlaylistList.tsx` is back in use (Landing → "Your playlists", shown only when
+the account has Spotify linked) and restyled to the amp-rig system.

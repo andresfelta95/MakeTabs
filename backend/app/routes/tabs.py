@@ -5,10 +5,15 @@ POST /tabs/generate          — request tab generation for a Spotify track
 GET  /tabs/{job_id}          — poll job status
 GET  /tabs/{job_id}/audio    — download audio for a tab job as MP3
 GET  /tabs/track/{spotify_id} — get cached tab by Spotify track ID
+GET  /tabs/statuses          — bulk status for Spotify track IDs
+
+Access (docs/accounts.md): job detail, audio and statuses are public so
+guests can play the catalog; everything that requests work or reads a
+user's history needs an account.
 """
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -20,13 +25,33 @@ from app.database import get_db
 from app.models.tab import TabGeneration, UserTabRequest
 from app.models.track import Track
 from app.models.user import User
-from app.routes.auth import get_current_user
+from app.auth.deps import get_current_user, get_optional_user
 from app.schemas.tab import GenerateTabRequest, TabJobOut
 from app.schemas.track import TrackOut
 from app.services.audio_pipeline import process_tab_job
-from app.services.spotify_client import SpotifyClient
+from app.services.generation_limit import enforce_generation_limit
+from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/tabs", tags=["tabs"])
+
+
+STALE_PENDING = timedelta(minutes=10)
+
+
+def _is_stale_pending(created_at: datetime | None) -> bool:
+    if created_at is None:
+        return True
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - created_at > STALE_PENDING
+
+CURRENT_ALGORITHM = "5.2.0"  # 5.2.0: dotted notes no longer 1.5x too long; grace notes take no time
+
+# Where the pipeline writes rendered audio (one file per job id).
+AUDIO_DIR = Path("/app/audio")
+
+# Upper bound on ids per /tabs/statuses call (a playlist page is at most 50).
+MAX_STATUS_IDS = 100
 
 
 @router.post("/generate", response_model=TabJobOut)
@@ -42,10 +67,14 @@ async def generate_tabs(
     result = await db.execute(select(Track).where(Track.spotify_id == spotify_id))
     track = result.scalar_one_or_none()
 
+    limit_checked = False
     if track is None:
-        # Fetch from Spotify and cache
-        spotify = SpotifyClient(user, db)
-        track_data = await spotify.get_track(spotify_id)
+        # Unknown track means a new pipeline job: check the limit before
+        # spending a Spotify call on it.
+        await enforce_generation_limit(db, user)
+        limit_checked = True
+        # Fetch from Spotify (user token, or the app token) and cache
+        track_data = await track_lookup(user, db).get_track(spotify_id)
         track = Track(**{k: v for k, v in track_data.items() if k != "has_guitar"})
         db.add(track)
         await db.flush()
@@ -59,7 +88,6 @@ async def generate_tabs(
     )
     tab_gen = result.scalar_one_or_none()
 
-    CURRENT_ALGORITHM = "5.1.1"  # 5.1.1: 0-indexed Songsterr strings + capo honored in pitch
     needs_reprocess = (
         tab_gen is None
         or tab_gen.status == "failed"
@@ -67,6 +95,8 @@ async def generate_tabs(
         or (tab_gen.status == "done" and tab_gen.algorithm_version != CURRENT_ALGORITHM)
     )
     if needs_reprocess:
+        if not limit_checked:
+            await enforce_generation_limit(db, user)
         tab_gen = TabGeneration(track_id=track.id, status="pending", algorithm_version=CURRENT_ALGORITHM)
         db.add(tab_gen)
         await db.flush()
@@ -81,7 +111,10 @@ async def generate_tabs(
     await db.commit()
     await db.refresh(tab_gen)
 
-    if tab_gen.status == "pending":
+    # Run the pipeline only for a job created by this request, or one that has
+    # sat in "pending" long enough to have been orphaned (e.g. by a restart).
+    # Re-posting generate for a freshly queued job must not start the GPU twice.
+    if needs_reprocess or (tab_gen.status == "pending" and _is_stale_pending(tab_gen.created_at)):
         background_tasks.add_task(
             process_tab_job,
             tab_gen.id,
@@ -145,11 +178,11 @@ async def get_tab_by_spotify_id(
 @router.get("/statuses")
 async def get_tab_statuses(
     ids: str = Query(...),
-    _: User = Depends(get_current_user),
+    _: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Return tab status for a comma-separated list of Spotify track IDs."""
-    spotify_ids = [i.strip() for i in ids.split(",") if i.strip()]
+    spotify_ids = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))[:MAX_STATUS_IDS]
     if not spotify_ids:
         return {}
 
@@ -170,7 +203,7 @@ async def get_tab_statuses(
 @router.get("/{job_id}/audio")
 async def download_tab_audio(
     job_id: str,
-    _: User = Depends(get_current_user),
+    _: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Serve the WAV that was rendered during tab generation."""
@@ -179,7 +212,7 @@ async def download_tab_audio(
     if not tab_gen:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    audio_dir = Path("/app/audio")
+    audio_dir = AUDIO_DIR
     wav_path = audio_dir / f"{job_id}.wav"
     legacy_mp3 = audio_dir / f"{job_id}.mp3"  # tabs generated before the WAV switch
     if wav_path.exists():
@@ -203,7 +236,7 @@ async def download_tab_audio(
 @router.get("/{job_id}", response_model=TabJobOut)
 async def get_tab_job(
     job_id: str,
-    _: User = Depends(get_current_user),
+    _: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     result = await db.execute(select(TabGeneration).where(TabGeneration.id == job_id))

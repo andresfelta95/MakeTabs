@@ -54,7 +54,7 @@ _MIN_VELOCITY = 20
 
 _pipeline_lock = threading.Lock()
 
-CURRENT_ALGORITHM = "2.5.1"  # 2.5.1: ADD-ONLY dedicated solo voice (Songsterr lead guitar) — melody/harmony/bass unchanged
+CURRENT_ALGORITHM = "2.6.0"  # 2.6.0: dotted notes no longer 1.5x too long; grace notes take no time (never use 2.8.0 — stale DB rows)
 
 
 # ── Path A: Songsterr ─────────────────────────────────────────────────────────

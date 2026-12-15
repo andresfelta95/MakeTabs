@@ -12,10 +12,11 @@ import {
   getChiptuneHistory,
 } from "../api/spotify";
 
-export function usePlaylists(limit = 20, offset = 0) {
+export function usePlaylists(limit = 20, offset = 0, enabled = true) {
   return useQuery({
     queryKey: ["playlists", limit, offset],
     queryFn: () => getPlaylists(limit, offset),
+    enabled,
   });
 }
 
@@ -27,11 +28,11 @@ export function usePlaylistTracks(playlistId: string | null, limit = 20, offset 
   });
 }
 
-export function useSearchTracks(query: string, limit = 20, offset = 0) {
+export function useSearchTracks(query: string, limit = 20, offset = 0, enabled = true) {
   return useQuery({
     queryKey: ["search", query, limit, offset],
     queryFn: () => searchTracks(query, limit, offset),
-    enabled: query.length > 1,
+    enabled: enabled && query.length > 1,
   });
 }
 
@@ -70,10 +71,12 @@ export function useGenerateTabs() {
   });
 }
 
-export function useTabHistory() {
+/** Account-only: pass `enabled={!!user}` so guests never ask. */
+export function useTabHistory(enabled = true) {
   return useQuery({
     queryKey: ["tab-history"],
     queryFn: () => getTabHistory(),
+    enabled,
     staleTime: 30_000,
     refetchInterval: (query) => {
       const jobs = query.state.data ?? [];
@@ -108,10 +111,12 @@ export function useGenerateChiptune() {
   });
 }
 
-export function useChiptuneHistory() {
+/** Account-only: pass `enabled={!!user}` so guests never ask. */
+export function useChiptuneHistory(enabled = true) {
   return useQuery({
     queryKey: ["chiptune-history"],
     queryFn: () => getChiptuneHistory(),
+    enabled,
     staleTime: 30_000,
     refetchInterval: (query) => {
       const jobs = query.state.data ?? [];
