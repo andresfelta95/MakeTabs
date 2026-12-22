@@ -6,7 +6,6 @@ import {
   useMemberships,
   useRemoveFromFolder,
 } from "../hooks/useFolders";
-import type { FolderItemType } from "../types";
 import PixelSprite from "./PixelSprite";
 import { SPRITES } from "../lib/sprites";
 import { useAuth } from "../hooks/useAuth";
@@ -14,7 +13,6 @@ import { useSignInPrompt } from "./SignInPrompt";
 
 interface SaveToFolderButtonProps {
   spotifyId: string;
-  itemType: FolderItemType;
 }
 
 /**
@@ -44,12 +42,12 @@ function GuestSaveButton() {
   );
 }
 
-function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
+function AccountSaveButton({ spotifyId }: SaveToFolderButtonProps) {
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState("");
 
   const { data: folders } = useFolders();
-  const { data: memberships } = useMemberships(itemType);
+  const { data: memberships } = useMemberships();
   const createFolder = useCreateFolder();
   const addToFolder = useAddToFolder();
   const removeFromFolder = useRemoveFromFolder();
@@ -59,9 +57,9 @@ function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
 
   const toggleFolder = (folderId: string) => {
     if (folderIds.includes(folderId)) {
-      removeFromFolder.mutate({ folderId, spotifyTrackId: spotifyId, itemType });
+      removeFromFolder.mutate({ folderId, spotifyTrackId: spotifyId });
     } else {
-      addToFolder.mutate({ folderId, spotifyTrackId: spotifyId, itemType });
+      addToFolder.mutate({ folderId, spotifyTrackId: spotifyId });
     }
   };
 
@@ -70,7 +68,7 @@ function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
     if (!name) return;
     try {
       const folder = await createFolder.mutateAsync(name);
-      addToFolder.mutate({ folderId: folder.id, spotifyTrackId: spotifyId, itemType });
+      addToFolder.mutate({ folderId: folder.id, spotifyTrackId: spotifyId });
       setNewName("");
     } catch {
       // duplicate name or limit reached — keep the input so the user can adjust
@@ -95,12 +93,12 @@ function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
           {/* click-away backdrop */}
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
 
-          <div className="absolute left-0 top-9 z-30 w-52 border border-theme bg-elevated p-2 shadow-xl">
+          <div className="absolute left-0 top-9 z-30 w-36 border border-theme bg-elevated p-2 shadow-xl">
             <span
               aria-hidden
               className="absolute left-0 top-0 h-2 w-2 border-l border-t border-accent opacity-70"
             />
-            <p className="px-2 pb-2 pt-0.5 font-pixel text-[8px] text-secondary">Save to folder</p>
+            <p className="px-1 pb-2 pt-0.5 font-pixel text-[7px] text-secondary">Save to folder</p>
 
             {(!folders || folders.length === 0) && (
               <p className="px-2 pb-2 text-xs text-secondary">No folders yet — create one below.</p>

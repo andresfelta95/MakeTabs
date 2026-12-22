@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import Layout from "../components/Layout";
 import SearchBar from "../components/SearchBar";
 import TrackCard from "../components/TrackCard";
@@ -12,20 +12,10 @@ import { useSignInPrompt } from "../components/SignInPrompt";
 import { SPRITES, type Sprite } from "../lib/sprites";
 import { loginHref, rememberSpotifyReturn } from "../lib/safeNext";
 import { providerLinkUrl } from "../api/auth";
-import { errorStatus } from "../api/client";
 import { useAuth } from "../hooks/useAuth";
 import { useCatalog } from "../hooks/useCatalog";
-import {
-  useChiptuneHistory,
-  useGenerateChiptune,
-  useGenerateTabs,
-  usePlaylists,
-  usePlaylistTracks,
-  useSearchTracks,
-  useTabHistory,
-  useTrackTabStatuses,
-} from "../hooks/useSpotify";
-import type { FolderItemType, LibraryCardJob, Track } from "../types";
+import { useSignedInHome } from "../hooks/useSignedInHome";
+import type { LibraryCardJob, Track } from "../types";
 
 export default function Landing() {
   const { user, isLoading } = useAuth();
@@ -38,8 +28,8 @@ export default function Landing() {
       <Hero isSearching={isSearching} isGuest={!isLoading && !user}>
         <SearchBar
           onSearch={handleSearch}
-          placeholder={user || isLoading ? "Search songs, artists…" : "Search the library — songs, artists…"}
-          label={user || isLoading ? "Search songs or artists" : "Search the library"}
+          placeholder={user || isLoading ? "Search a song or artist…" : "Search the tab library…"}
+          label={user || isLoading ? "Search songs or artists" : "Search the tab library"}
         />
       </Hero>
 
@@ -78,10 +68,9 @@ function Hero({ isSearching, isGuest, children }: { isSearching: boolean; isGues
         {!isSearching && (
           <>
             <h1 className="pix-rise font-pixel text-base leading-[1.9] text-primary sm:text-xl">
-              Any song →<br />
-              <span className="text-accent">guitar tabs</span>
-              <span className="text-secondary"> & </span>
-              <span className="text-chip">16-bit</span>
+              <span className="text-accent">Guitar tabs</span>
+              <br />
+              for any song
             </h1>
 
             <div
@@ -90,9 +79,9 @@ function Hero({ isSearching, isGuest, children }: { isSearching: boolean; isGues
             >
               {/* Staggered so the three do not bob in lockstep. */}
               {[
-                { s: SPRITES.pick, c: "text-accent", d: "0s" },
-                { s: SPRITES.soundchip, c: "text-secondary", d: "0.25s" },
-                { s: SPRITES.cart, c: "text-chip", d: "0.5s" },
+                { s: SPRITES.notes, c: "text-secondary", d: "0s" },
+                { s: SPRITES.pick, c: "text-accent", d: "0.25s" },
+                { s: SPRITES.amp, c: "text-secondary", d: "0.5s" },
               ].map(({ s, c, d }, i) => (
                 <span key={i} className="pix-bob inline-flex" style={{ ["--bob-delay" as string]: d }}>
                   <PixelSprite sprite={s} className={`h-7 w-7 ${c}`} />
@@ -105,8 +94,8 @@ function Hero({ isSearching, isGuest, children }: { isSearching: boolean; isGues
               style={{ ["--rise-delay" as string]: "0.14s" }}
             >
               {isGuest
-                ? "Play every tab and chiptune the rig has already made — no account needed."
-                : "Search a track, pick a format, and the rig does the rest."}
+                ? "Play every tab in the library. No account needed."
+                : "Pick a song and MakeTabs writes its guitar tab from the recording."}
             </p>
           </>
         )}
@@ -118,33 +107,28 @@ function Hero({ isSearching, isGuest, children }: { isSearching: boolean; isGues
   );
 }
 
-// ── Guests: the catalog, and a way to ask for more ─────────────────────────
+// ── Guests: the library, and a way to ask for more ─────────────────────────
 
 function GuestHome({ query, isSearching }: { query: string; isSearching: boolean }) {
-  const tabs = useCatalog("tab", isSearching ? query : "", isSearching ? 8 : 1);
-  const chips = useCatalog("chiptune", isSearching ? query : "", isSearching ? 8 : 1);
+  const tabs = useCatalog(isSearching ? query : "", isSearching ? 8 : 1);
   const prompt = useSignInPrompt();
 
   if (isSearching) {
-    const nothing =
-      tabs.data && chips.data && tabs.data.items.length === 0 && chips.data.items.length === 0;
+    const nothing = tabs.data?.items.length === 0;
     return (
-      <section className="mb-10 space-y-8" aria-label={`Library results for ${query}`}>
+      <section className="mx-auto mb-10 max-w-3xl space-y-8" aria-label={`Library results for ${query}`}>
         {nothing ? (
           <div className="py-8 text-center">
             <PixelSprite sprite={SPRITES.magnifier} className="mx-auto mb-4 h-10 w-10 text-accent" />
             <p className="mb-1.5 font-pixel text-[10px] text-primary">Not in the library yet</p>
-            <p className="text-sm text-secondary">Nobody has made “{query}” yet — an account can request it.</p>
+            <p className="text-sm text-secondary">Nobody has made a tab for “{query}” yet.</p>
           </div>
         ) : (
-          <div className="grid gap-8 md:grid-cols-2">
-            <CatalogResults kind="tab" query={query} result={tabs} />
-            <CatalogResults kind="chiptune" query={query} result={chips} />
-          </div>
+          <CatalogResults result={tabs} />
         )}
         <RequestCta
           title={nothing ? `Want “${query}”?` : "Not the one you wanted?"}
-          body="Sign in to request any song on Spotify as tabs or a 16-bit remake. Email, Google or Spotify — no password."
+          body="Sign in and ask for any song on Spotify. Use your email, Google or Spotify. There is no password."
           onRequest={() => prompt.open("generate")}
         />
       </section>
@@ -152,71 +136,38 @@ function GuestHome({ query, isSearching }: { query: string; isSearching: boolean
   }
 
   return (
-    <>
-      <section className="mx-auto mb-10 max-w-3xl">
-        <RequestCta
-          title="Request any song"
-          body="Guests can play everything below. Sign in — email, Google or Spotify, no password — to turn any song on Spotify into tabs or a 16-bit remake."
-          href={loginHref("/")}
-        />
-      </section>
+    <div className="mx-auto max-w-3xl space-y-10">
+      <LibraryDoor
+        title="Tab library"
+        count={tabs.data?.total}
+        body="Every tab made so far, with sound, ready to play along."
+        cta="Browse all tabs"
+      />
       <HowItWorks />
-      <section className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-2">
-        <FormatCard
-          to="/tabs"
-          sprite={SPRITES.pick}
-          title="Guitar Tabs"
-          accent="accent"
-          count={tabs.data?.total}
-          body="Songs transcribed into playable guitar tabs with synced audio."
-          cta="Browse Tabs"
-        />
-        <FormatCard
-          to="/16bit"
-          sprite={SPRITES.cart}
-          title="16-bit"
-          accent="chip"
-          count={chips.data?.total}
-          body="Songs transcribed from the recording into chiptunes — square melody, sawtooth harmony, triangle bass, in the song's own timing."
-          cta="Browse 16-bit"
-        />
-      </section>
-    </>
+      <RequestCta
+        title="Song not in the library?"
+        body="Sign in and ask for any song on Spotify. Use your email, Google or Spotify. There is no password."
+        href={loginHref("/")}
+      />
+    </div>
   );
 }
 
-function CatalogResults({
-  kind,
-  query,
-  result,
-}: {
-  kind: FolderItemType;
-  query: string;
-  result: ReturnType<typeof useCatalog>;
-}) {
-  const accent = kind === "tab" ? "accent" : "chip";
+function CatalogResults({ result }: { result: ReturnType<typeof useCatalog> }) {
   const items = result.data?.items ?? [];
   const total = result.data?.total ?? 0;
-  const libraryPath = kind === "tab" ? "/tabs" : "/16bit";
   return (
     <div>
-      <PixelHeading
-        title={kind === "tab" ? "Tabs" : "16-bit"}
-        sprite={kind === "tab" ? SPRITES.pick : SPRITES.cart}
-        accent={accent}
-        count={total}
-      />
+      <PixelHeading title="Tabs" sprite={SPRITES.pick} count={total} />
       {result.isLoading ? (
         <p className="py-6 text-center font-pixel text-[8px] text-secondary">Searching…</p>
-      ) : items.length === 0 ? (
-        <p className="py-6 text-center text-sm text-secondary">
-          No {kind === "tab" ? "tabs" : "16-bit remakes"} match “{query}”.
-        </p>
+      ) : result.isError ? (
+        <p className="py-6 text-center text-sm text-secondary">Couldn't search the library. Try again in a moment.</p>
       ) : (
         <ul className="space-y-1">
           {items.map((job) => (
             <li key={job.job_id}>
-              <CatalogRow job={job} kind={kind} />
+              <CatalogRow job={job} />
             </li>
           ))}
         </ul>
@@ -224,8 +175,8 @@ function CatalogResults({
       {total > items.length && (
         <p className="mt-2 text-right text-xs text-secondary">
           {total - items.length} more in the{" "}
-          <Link to={libraryPath} className={`font-semibold ${kind === "tab" ? "text-accent" : "text-chip"} hover:underline`}>
-            {kind === "tab" ? "Tab" : "16-bit"} library
+          <Link to="/tabs" className="font-semibold text-accent hover:underline">
+            tab library
           </Link>
         </p>
       )}
@@ -233,36 +184,27 @@ function CatalogResults({
   );
 }
 
-/** A finished catalog item as a track row — opening it is always allowed. */
-function CatalogRow({ job, kind }: { job: LibraryCardJob; kind: FolderItemType }) {
+/** A finished tab as a track row — opening it is always allowed. */
+function CatalogRow({ job }: { job: LibraryCardJob }) {
   const track = job.track;
-  const href = kind === "tab" ? `/tab/${job.job_id}` : `/chiptune/${job.job_id}`;
-  const btn =
-    kind === "tab"
-      ? "border-accent/60 text-accent group-hover:bg-accent group-hover:text-on-accent"
-      : "border-chip/60 text-chip group-hover:bg-chip group-hover:text-white";
   return (
     <Link
-      to={href}
+      to={`/tab/${job.job_id}`}
       className="group flex items-center gap-3 border border-transparent px-3 py-2.5 transition-colors hover:border-theme hover:bg-card"
     >
       {track?.image_url ? (
-        <img
-          src={track.image_url}
-          alt=""
-          className={`h-11 w-11 shrink-0 object-cover ${kind === "chiptune" ? "pixelated saturate-[0.6]" : ""}`}
-        />
+        <img src={track.image_url} alt="" className="h-11 w-11 shrink-0 object-cover" />
       ) : (
         <span className="flex h-11 w-11 shrink-0 items-center justify-center bg-card-hover">
-          <PixelSprite sprite={kind === "tab" ? SPRITES.pick : SPRITES.cart} className={`h-5 w-5 ${kind === "tab" ? "text-accent" : "text-chip"}`} />
+          <PixelSprite sprite={SPRITES.pick} className="h-5 w-5 text-accent" />
         </span>
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-primary">{track?.title ?? "Unknown"}</span>
         <span className="block truncate text-xs text-secondary">{track?.artist ?? ""}</span>
       </span>
-      <span className={`flex shrink-0 items-center gap-1.5 border px-3 py-1.5 font-pixel text-[8px] transition-colors ${btn}`}>
-        <PixelSprite sprite={kind === "tab" ? SPRITES.pick : SPRITES.cart} className="h-3.5 w-3.5" />
+      <span className="flex shrink-0 items-center gap-1.5 border border-accent/60 px-3 py-1.5 font-pixel text-[8px] text-accent transition-colors group-hover:bg-accent group-hover:text-on-accent">
+        <PixelSprite sprite={SPRITES.pick} className="h-3.5 w-3.5" />
         Play
       </span>
     </Link>
@@ -282,13 +224,14 @@ function RequestCta({
   /** …or open the shared SignInPrompt. */
   onRequest?: () => void;
 }) {
+  // Outlined, not filled: search is the page's one main action.
   const cls =
-    "flex shrink-0 items-center justify-center gap-2 border border-accent bg-accent px-4 py-3 font-pixel text-[9px] text-on-accent transition hover:brightness-110";
+    "flex shrink-0 items-center justify-center gap-2 border border-accent/70 px-4 py-3 font-pixel text-[9px] text-accent transition-colors hover:bg-accent hover:text-on-accent";
   return (
     <PixelPanel className="p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3 sm:flex-1">
-          <PixelSprite sprite={SPRITES.soundchip} className="h-9 w-9 shrink-0 text-accent pix-glow" />
+          <PixelSprite sprite={SPRITES.amp} className="h-9 w-9 shrink-0 text-accent pix-glow" />
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-primary">{title}</h2>
             <p className="mt-1 text-sm leading-relaxed text-secondary">{body}</p>
@@ -296,11 +239,11 @@ function RequestCta({
         </div>
         {href ? (
           <Link to={href} className={cls}>
-            Sign in to request
+            Sign in to ask
           </Link>
         ) : (
           <button type="button" onClick={onRequest} className={cls}>
-            Sign in to request
+            Sign in to ask
           </button>
         )}
       </div>
@@ -308,64 +251,10 @@ function RequestCta({
   );
 }
 
-// ── Signed in: Spotify search, playlists, your libraries ───────────────────
+// ── Signed in: Spotify search, playlists, your tabs ────────────────────────
 
 function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSearching: boolean; hasSpotify: boolean }) {
-  const navigate = useNavigate();
-  const [loadingTrackId, setLoadingTrackId] = useState<string | null>(null);
-  const [chiptuneLoadingId, setChiptuneLoadingId] = useState<string | null>(null);
-  const [genError, setGenError] = useState<string | null>(null);
-  const [playlistId, setPlaylistId] = useState<string | null>(null);
-
-  const { data: searchResults } = useSearchTracks(query);
-  const { data: history } = useTabHistory();
-  const { data: chiptuneHistory } = useChiptuneHistory();
-  const { data: playlists, isLoading: playlistsLoading } = usePlaylists(50, 0, hasSpotify);
-  const { data: playlistTracks, isLoading: playlistTracksLoading } = usePlaylistTracks(
-    hasSpotify ? playlistId : null,
-    50
-  );
-  const generateTabs = useGenerateTabs();
-  const generateChiptune = useGenerateChiptune();
-
-  const tracks = searchResults?.items ?? [];
-  const listTracks = playlistTracks?.items ?? [];
-  const visible: Track[] = isSearching ? tracks : listTracks;
-  const { data: tabStatuses } = useTrackTabStatuses(visible.map((t) => t.spotify_id));
-
-  // 401 / 403 open the SignInPrompt from the axios interceptor; anything else
-  // is worth a line on the page.
-  const report = (what: string, err: unknown) => {
-    const status = errorStatus(err);
-    if (status === 401 || status === 403) return;
-    setGenError(`${what} error: ${err instanceof Error ? err.message : "Unknown error"}`);
-  };
-
-  const handleGenerateTabs = async (spotifyId: string) => {
-    setLoadingTrackId(spotifyId);
-    setGenError(null);
-    try {
-      const job = await generateTabs.mutateAsync(spotifyId);
-      navigate(`/tab/${job.job_id}`);
-    } catch (err) {
-      report("Tab", err);
-    } finally {
-      setLoadingTrackId(null);
-    }
-  };
-
-  const handleGenerateChiptune = async (spotifyId: string) => {
-    setChiptuneLoadingId(spotifyId);
-    setGenError(null);
-    try {
-      const job = await generateChiptune.mutateAsync(spotifyId);
-      navigate(`/chiptune/${job.job_id}`);
-    } catch (err) {
-      report("Chiptune", err);
-    } finally {
-      setChiptuneLoadingId(null);
-    }
-  };
+  const home = useSignedInHome({ query, isSearching, hasSpotify });
 
   const trackList = (list: Track[]) => (
     <div className="mt-3 space-y-1">
@@ -373,67 +262,65 @@ function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSea
         <TrackCard
           key={track.spotify_id}
           track={track}
-          onGenerateTabs={handleGenerateTabs}
-          onGenerateChiptune={handleGenerateChiptune}
-          isLoading={loadingTrackId === track.spotify_id}
-          chiptuneLoading={chiptuneLoadingId === track.spotify_id}
-          tabInfo={tabStatuses?.[track.spotify_id]}
+          onGenerateTabs={home.makeTab}
+          isLoading={home.loadingTrackId === track.spotify_id}
+          tabInfo={home.tabStatuses?.[track.spotify_id]}
         />
       ))}
     </div>
   );
 
-  const selectedPlaylist = playlists?.items.find((p) => p.id === playlistId);
-
   return (
     <>
-      {genError && (
+      {home.error && (
         <div role="alert" className="mb-4 border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
-          {genError}
+          {home.error}
         </div>
       )}
 
       {isSearching ? (
         <section className="mb-10">
-          <PixelHeading title={`Results — ${query}`} sprite={SPRITES.magnifier} count={tracks.length} />
-          {tracks.length === 0 ? (
+          <PixelHeading title={`Results — ${query}`} sprite={SPRITES.magnifier} count={home.results.length} />
+          {home.searchLoading ? (
+            <p className="py-8 text-center font-pixel text-[8px] text-secondary">Searching…</p>
+          ) : home.results.length === 0 ? (
             <p className="py-8 text-center text-sm text-secondary">No songs found</p>
           ) : (
-            trackList(tracks)
+            trackList(home.results)
           )}
         </section>
       ) : (
-        <>
-          <section className="mx-auto mb-10 max-w-3xl">
+        <div className="mx-auto max-w-3xl space-y-10">
+          <section>
             {hasSpotify ? (
               <>
-                <PixelHeading title="Your playlists" sprite={SPRITES.cassette} count={playlists?.items.length} />
-                {playlistsLoading ? (
+                <PixelHeading title="Your playlists" sprite={SPRITES.cassette} count={home.playlists.length} />
+                {home.playlistsLoading ? (
                   <p className="py-4 font-pixel text-[8px] text-secondary">Loading…</p>
-                ) : !playlists || playlists.items.length === 0 ? (
+                ) : home.playlists.length === 0 ? (
                   <p className="text-sm text-secondary">No playlists on your Spotify account yet.</p>
                 ) : (
-                  <PlaylistList playlists={playlists.items} selectedId={playlistId} onSelect={setPlaylistId} />
+                  <PlaylistList playlists={home.playlists} selectedId={home.playlistId} onSelect={home.setPlaylistId} />
                 )}
-                {playlistId && (
+                {home.playlistId && (
                   <div className="mt-6">
                     <PixelHeading
-                      title={selectedPlaylist?.name ?? "Playlist"}
+                      title={home.playlistName ?? "Playlist"}
                       sprite={SPRITES.notes}
-                      count={listTracks.length}
+                      count={home.playlistSongs.length}
                     />
-                    {playlistTracksLoading ? (
+                    {home.playlistTracksLoading ? (
                       <p className="py-4 font-pixel text-[8px] text-secondary">Loading…</p>
-                    ) : playlistTracks?.unavailable ? (
+                    ) : home.playlistUnavailable ? (
                       <p className="text-sm text-secondary">
                         Spotify only shares the songs of playlists you created or collaborate on, so this one
                         can&apos;t be opened here. Search for its songs above, or copy them into a playlist of
                         your own in Spotify.
                       </p>
-                    ) : listTracks.length === 0 ? (
+                    ) : home.playlistSongs.length === 0 ? (
                       <p className="text-sm text-secondary">This playlist is empty.</p>
                     ) : (
-                      trackList(listTracks)
+                      trackList(home.playlistSongs)
                     )}
                   </div>
                 )}
@@ -443,36 +330,15 @@ function SignedInHome({ query, isSearching, hasSpotify }: { query: string; isSea
             )}
           </section>
 
+          <LibraryDoor
+            title="My tabs"
+            count={home.myTabCount}
+            body="Every tab you ask for is saved here. Sort your favorites into folders."
+            cta="Open my tabs"
+          />
+
           <HowItWorks />
-
-          {/* The two formats — doors into the libraries */}
-          <section className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-2">
-            <FormatCard
-              to="/tabs"
-              sprite={SPRITES.pick}
-              title="Guitar Tabs"
-              accent="accent"
-              count={history?.length}
-              body="Songs transcribed into playable guitar tabs with synced audio. Your whole collection, with filters and personal folders."
-              cta="Open my Tabs"
-            />
-            <FormatCard
-              to="/16bit"
-              sprite={SPRITES.cart}
-              title="16-bit"
-              accent="chip"
-              count={chiptuneHistory?.length}
-              body="Every song transcribed from the recording into a chiptune — square melody, sawtooth harmony, triangle bass, in the song's own timing. Arcade-cab energy, on demand."
-              cta="Open my 16-bit"
-            />
-          </section>
-
-          <p className="mt-10 text-center text-xs text-secondary">
-            Everything you generate is saved to your libraries automatically — organize favorites into folders
-            from the <span className="font-semibold text-accent">Tabs</span> and{" "}
-            <span className="font-semibold text-chip">16-bit</span> pages.
-          </p>
-        </>
+        </div>
       )}
     </>
   );
@@ -488,7 +354,7 @@ function ConnectSpotifyCard() {
           <div className="min-w-0">
             <h2 className="text-lg font-bold text-primary">Bring your playlists</h2>
             <p className="mt-1 text-sm leading-relaxed text-secondary">
-              Search works for any song already. Connect Spotify to pick straight from your own playlists.
+              You can already search for any song. Connect Spotify to pick songs from your own playlists too.
             </p>
           </div>
         </div>
@@ -509,12 +375,12 @@ function ConnectSpotifyCard() {
 
 function HowItWorks() {
   const steps: [string, string, string, Sprite][] = [
-    ["01", "Search", "Find any song on Spotify — title or artist.", SPRITES.magnifier],
-    ["02", "Pick a format", "Tabs transcribes the guitar. 16-bit remakes it as a chiptune.", SPRITES.soundchip],
-    ["03", "Play along", "Follow the tab with synced playback, or vibe to the 16-bit mix.", SPRITES.notes],
+    ["01", "Search", "Look up a song by title or artist.", SPRITES.magnifier],
+    ["02", "Get the tab", "MakeTabs listens to the recording and writes down the guitar.", SPRITES.pick],
+    ["03", "Play along", "Press play and follow the tab on your guitar.", SPRITES.notes],
   ];
   return (
-    <section className="mx-auto mb-10 max-w-3xl">
+    <section>
       <h2 className="mb-4 text-center font-pixel text-[11px] text-secondary">How it works</h2>
       <div className="grid gap-3 sm:grid-cols-3">
         {steps.map(([n, title, body, sprite]) => (
@@ -533,43 +399,32 @@ function HowItWorks() {
   );
 }
 
-function FormatCard({
-  to,
-  sprite,
-  title,
-  body,
-  cta,
-  count,
-  accent,
-}: {
-  to: string;
-  sprite: Sprite;
-  title: string;
-  body: string;
-  cta: string;
-  count?: number;
-  accent: "accent" | "chip";
-}) {
-  const color = accent === "chip" ? "text-chip" : "text-accent";
-  const border = accent === "chip" ? "hover:border-chip/50" : "hover:border-accent/50";
-  const bracket = accent === "chip" ? "border-chip" : "border-accent";
-  const glow = accent === "chip" ? "pix-glow-chip" : "pix-glow";
-
+/** The way into /tabs: one full-width panel, the same shape as the other panels here. */
+function LibraryDoor({ title, body, cta, count }: { title: string; body: string; cta: string; count?: number }) {
   return (
-    <Link to={to} className={`group relative border border-theme bg-card p-5 transition-colors ${border}`}>
-      <span aria-hidden className={`absolute left-0 top-0 h-2.5 w-2.5 border-l border-t ${bracket} opacity-70`} />
-      <span aria-hidden className={`absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r ${bracket} opacity-70`} />
-      <div className="flex items-center gap-3">
-        <PixelSprite sprite={sprite} className={`h-8 w-8 shrink-0 ${color} ${glow}`} />
-        <h3 className={`font-pixel text-[12px] ${color}`}>{title}</h3>
-        {typeof count === "number" && count > 0 && (
-          <span className={`ml-auto border border-theme px-1.5 py-0.5 font-mono text-[10px] ${color}`}>{count}</span>
-        )}
+    <Link
+      to="/tabs"
+      className="group relative block border border-theme bg-card p-5 transition-colors hover:border-accent/50"
+    >
+      <span aria-hidden className="absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-accent opacity-70" />
+      <span aria-hidden className="absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-accent opacity-70" />
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-3 sm:flex-1">
+          <PixelSprite sprite={SPRITES.pick} className="h-9 w-9 shrink-0 text-accent pix-glow" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-lg font-bold text-primary">{title}</h2>
+              {typeof count === "number" && count > 0 && (
+                <span className="border border-theme px-1.5 py-0.5 font-mono text-[10px] text-accent">{count}</span>
+              )}
+            </div>
+            <p className="mt-1 text-sm leading-relaxed text-secondary">{body}</p>
+          </div>
+        </div>
+        <span className="shrink-0 font-pixel text-[9px] text-accent">
+          {cta} <span className="inline-block transition-transform group-hover:translate-x-0.5">→</span>
+        </span>
       </div>
-      <p className="mt-3 text-sm leading-relaxed text-secondary">{body}</p>
-      <p className={`mt-3 font-pixel text-[9px] ${color}`}>
-        {cta} <span className="inline-block transition-transform group-hover:translate-x-0.5">→</span>
-      </p>
     </Link>
   );
 }

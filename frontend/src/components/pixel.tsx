@@ -1,29 +1,19 @@
 import PixelSprite from "./PixelSprite";
 import type { Sprite } from "../lib/sprites";
 
-/* Shared pixel-layer primitives. Everything here is theme-aware: the caller
-   passes "accent" (tabs, amber) or "chip" (16-bit, violet) and the component
-   resolves it, so no page hardcodes a colour. */
-
-export type Accent = "accent" | "chip";
-
-const TEXT: Record<Accent, string> = { accent: "text-accent", chip: "text-chip" };
-const BORDER: Record<Accent, string> = { accent: "border-accent", chip: "border-chip" };
-const GLOW: Record<Accent, string> = { accent: "pix-glow", chip: "pix-glow-chip" };
+/* Shared pixel-layer primitives. All theme-aware: colours come from the CSS
+   variables in index.css. */
 
 /**
- * A unit on the rig: hairline frame plus two corner brackets in the section's
- * colour. Square by design — the pixel layer has no rounded corners.
+ * A unit on the rig: hairline frame plus two amber corner brackets. Square by design — the pixel layer has no rounded corners.
  */
 export function PixelPanel({
   children,
-  accent = "accent",
   label,
   meta,
   className = "",
 }: {
   children: React.ReactNode;
-  accent?: Accent;
   /** Optional header strip, in bitmap type. */
   label?: string;
   meta?: React.ReactNode;
@@ -33,15 +23,15 @@ export function PixelPanel({
     <div className={`relative border border-theme bg-card ${className}`}>
       <span
         aria-hidden
-        className={`absolute left-0 top-0 h-2 w-2 border-l border-t ${BORDER[accent]} opacity-70`}
+        className="absolute left-0 top-0 h-2 w-2 border-l border-t border-accent opacity-70"
       />
       <span
         aria-hidden
-        className={`absolute bottom-0 right-0 h-2 w-2 border-b border-r ${BORDER[accent]} opacity-70`}
+        className="absolute bottom-0 right-0 h-2 w-2 border-b border-r border-accent opacity-70"
       />
       {label && (
         <div className="flex items-center justify-between gap-3 border-b border-theme px-3 py-2">
-          <span className={`font-pixel text-[9px] ${TEXT[accent]}`}>{label}</span>
+          <span className="font-pixel text-[9px] text-accent">{label}</span>
           {meta}
         </div>
       )}
@@ -57,14 +47,12 @@ export function PixelPanel({
 export function PixelHeading({
   title,
   sprite,
-  accent = "accent",
   count,
   hint,
   as: Tag = "h2",
 }: {
   title: string;
   sprite?: Sprite;
-  accent?: Accent;
   count?: number;
   hint?: string;
   as?: "h1" | "h2";
@@ -73,45 +61,30 @@ export function PixelHeading({
     <div className="mb-4">
       <div className="flex items-center gap-2.5">
         {sprite && (
-          <PixelSprite
-            sprite={sprite}
-            className={`h-6 w-6 shrink-0 ${TEXT[accent]} ${GLOW[accent]}`}
-          />
+          <PixelSprite sprite={sprite} className="h-6 w-6 shrink-0 text-accent pix-glow" />
         )}
-        <Tag className={`font-pixel text-[13px] leading-snug text-primary sm:text-[15px]`}>
+        <Tag className="font-pixel text-[13px] leading-snug text-primary sm:text-[15px]">
           {title}
         </Tag>
         {typeof count === "number" && count > 0 && (
-          <span
-            className={`border px-1.5 py-0.5 font-mono text-[10px] font-semibold ${TEXT[accent]} ${BORDER[accent]}/40`}
-          >
+          <span className="border border-accent/40 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent">
             {count}
           </span>
         )}
       </div>
       {hint && <p className="mt-1.5 text-sm text-secondary">{hint}</p>}
-      <div
-        className={`mt-2 h-0.5 w-10 ${accent === "chip" ? "bg-chip" : "bg-accent"} opacity-60`}
-      />
+      <div className="mt-2 h-0.5 w-10 bg-accent opacity-60" />
     </div>
   );
 }
 
 /** Channel LED. `pulse` marks something that is genuinely running. */
-export function Led({
-  accent = "accent",
-  pulse = false,
-  on = true,
-}: {
-  accent?: Accent;
-  pulse?: boolean;
-  on?: boolean;
-}) {
+export function Led({ pulse = false, on = true }: { pulse?: boolean; on?: boolean }) {
   return (
     <span
       aria-hidden
       className={`inline-block h-2 w-2 shrink-0 ${pulse ? "pix-led" : ""} ${
-        on ? (accent === "chip" ? "bg-chip" : "bg-accent") : "bg-current opacity-25"
+        on ? "bg-accent" : "bg-current opacity-25"
       }`}
     />
   );
@@ -123,13 +96,11 @@ export function Led({
  */
 export function PixelMeter({
   value,
-  accent = "accent",
   segments = 32,
   className = "",
 }: {
   /** 0–1. */
   value: number;
-  accent?: Accent;
   segments?: number;
   className?: string;
 }) {
@@ -140,11 +111,7 @@ export function PixelMeter({
         <span
           key={i}
           className={`h-2 flex-1 ${
-            i < filled
-              ? accent === "chip"
-                ? "bg-chip"
-                : "bg-accent"
-              : "bg-current opacity-[0.12]"
+            i < filled ? "bg-accent" : "bg-current opacity-[0.12]"
           }`}
         />
       ))}

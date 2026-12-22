@@ -5,7 +5,7 @@ const LANE = 10; // px per pitch lane
 const COLS = 96;
 const LANES = 56;
 
-/** One colour per voice, in the same order the chiptune engine stacks them. */
+/** One colour per voice, highest first. */
 const VOICES = [
   "var(--pix-voice-melody)",
   "var(--pix-voice-harmony)",

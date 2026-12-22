@@ -8,11 +8,12 @@ import PixelSprite from "../components/PixelSprite";
 import SourceBadge from "../components/SourceBadge";
 import ChordSheet from "../components/ChordSheet";
 import { SPRITES } from "../lib/sprites";
+import { buildTabText, renderSection } from "../lib/tabText";
 import { useTabJob } from "../hooks/useSpotify";
 import { generateTabs } from "../api/spotify";
 import { useAuth } from "../hooks/useAuth";
 import { useSignInPrompt } from "../components/SignInPrompt";
-import type { GuitarTab, LyricsSection, TabData, TabSection } from "../types";
+import type { GuitarTab, LyricsSection, TabData } from "../types";
 
 export default function TabViewer() {
   const { jobId } = useParams<{ jobId: string }>();
@@ -102,15 +103,15 @@ export default function TabViewer() {
 
       {job.status === "done" && job.has_guitar === true && job.tab_data && (
         <div className="space-y-6">
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-4">
             {job.track?.image_url && (
               <img src={job.track.image_url} alt="" className="h-16 w-16 object-cover" />
             )}
-            <div className="flex-1">
+            <div className="min-w-0 flex-1 basis-48">
               <h2 className="text-xl font-bold text-primary">{job.track?.title}</h2>
               <p className="text-secondary">{job.track?.artist}</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <SourceBadge source={job.source} info={job.tab_data.source_info} />
               <DownloadButton tab={job.tab_data} title={job.track?.title} artist={job.track?.artist} />
               <button
@@ -143,29 +144,6 @@ export default function TabViewer() {
         </div>
       )}
     </Layout>
-  );
-}
-
-function buildTabText(tab: TabData, title?: string, artist?: string): string {
-  const header = [
-    title && artist ? `${title} — ${artist}` : title ?? artist ?? "Guitar Tab",
-    `Tuning: ${(tab.tuning ?? []).join(" ")}   BPM: ${tab.bpm}`,
-    "",
-  ].join("\n");
-
-  const guitars = tab.guitars ?? (tab.sections ? [{ name: "Guitar", sections: tab.sections }] : []);
-  const strings = (tab.tuning ?? []).slice().reverse();
-
-  return (
-    header +
-    guitars
-      .map((g) =>
-        (guitars.length > 1 ? `\n── ${g.name} ──\n` : "") +
-        g.sections
-          .map((s) => `\n${s.name}\n${renderSection(s, strings)}`)
-          .join("")
-      )
-      .join("\n")
   );
 }
 
@@ -260,13 +238,6 @@ function TabDisplay({ tab, songTitle, jobId }: { tab: TabData; songTitle?: strin
   return null;
 }
 
-const BEATS_PER_MEASURE = 16; // sixteenth-note slots
-
-function renderSlot(fret: number | null): string {
-  if (fret === null) return "---";
-  return String(fret).padEnd(3, "-");
-}
-
 interface AsciiTabProps {
   guitar: GuitarTab;
   lyricsSections: LyricsSection[];
@@ -321,29 +292,4 @@ function AsciiTab({ guitar, lyricsSections, tuning, bpm }: AsciiTabProps) {
       })}
     </div>
   );
-}
-
-function renderSection(section: TabSection, strings: string[]): string {
-  return strings
-    .map((stringName, i) => {
-      const stringNum = strings.length - i;
-      return (
-        `${stringName}|` +
-        section.measures
-          .map((measure) => {
-            const slots: (number | null)[] = Array(BEATS_PER_MEASURE).fill(null);
-            measure.notes
-              .filter((n) => n.string === stringNum)
-              .forEach((n) => {
-                const beat = n.beat ?? 0;
-                const idx = Math.min(beat, BEATS_PER_MEASURE - 1);
-                if (slots[idx] === null) slots[idx] = n.fret;
-              });
-            return slots.map(renderSlot).join("");
-          })
-          .join("|") +
-        "|\n"
-      );
-    })
-    .join("");
 }

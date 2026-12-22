@@ -12,21 +12,16 @@ export interface RackStep {
 /**
  * The pipeline as a rack of channel strips: one lit LED per completed stage
  * and a segmented meter for overall progress.
- *
- * Shared by the tab and chiptune viewers so a job looks the same whichever
- * product produced it; only the accent colour differs.
  */
 export default function StepRack({
   steps,
   status,
   currentStep,
-  accent = "accent",
   error,
 }: {
   steps: RackStep[];
   status: string;
   currentStep: string | null;
-  accent?: "accent" | "chip";
   error?: string | null;
 }) {
   const order = steps.map((s) => s.key);
@@ -46,27 +41,21 @@ export default function StepRack({
 
   const doneCount = steps.filter((s) => stateOf(s.key) === "done").length;
   const progress = status === "done" ? 1 : doneCount / steps.length;
-  const color = accent === "chip" ? "text-chip" : "text-accent";
-  const bg = accent === "chip" ? "bg-chip" : "bg-accent";
-  const border = accent === "chip" ? "border-chip" : "border-accent";
 
   return (
     <div className="relative border border-theme bg-card p-5">
       <span
         aria-hidden
-        className={`absolute left-0 top-0 h-2.5 w-2.5 border-l border-t ${border} opacity-70`}
+        className="absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-accent opacity-70"
       />
       <span
         aria-hidden
-        className={`absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r ${border} opacity-70`}
+        className="absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-accent opacity-70"
       />
 
       <div className="mb-4 flex items-center gap-2.5">
-        <PixelSprite
-          sprite={accent === "chip" ? SPRITES.soundchip : SPRITES.amp}
-          className={`h-6 w-6 shrink-0 ${color}`}
-        />
-        <span className={`font-pixel text-[10px] ${color}`}>
+        <PixelSprite sprite={SPRITES.amp} className="h-6 w-6 shrink-0 text-accent" />
+        <span className="font-pixel text-[10px] text-accent">
           {status === "failed" ? "Job failed" : status === "done" ? "Complete" : "Working"}
         </span>
         <span className="ml-auto font-mono text-[11px] text-secondary">
@@ -74,7 +63,7 @@ export default function StepRack({
         </span>
       </div>
 
-      <PixelMeter value={progress} accent={accent} segments={28} className={`mb-5 ${color}`} />
+      <PixelMeter value={progress} segments={28} className="mb-5 text-accent" />
 
       <ol className="space-y-2.5">
         {steps.map((step) => {
@@ -85,9 +74,9 @@ export default function StepRack({
                 aria-hidden
                 className={`h-2.5 w-2.5 shrink-0 ${
                   s === "done"
-                    ? bg
+                    ? "bg-accent"
                     : s === "active"
-                      ? `${bg} pix-led`
+                      ? "bg-accent pix-led"
                       : s === "failed"
                         ? "bg-red-500"
                         : "border border-theme"
@@ -106,9 +95,9 @@ export default function StepRack({
               </span>
               {s === "active" && (
                 <span className="ml-1 inline-flex h-3 items-end gap-[2px]">
-                  <span className={`w-[3px] animate-eq1 ${bg}`} />
-                  <span className={`w-[3px] animate-eq2 ${bg}`} />
-                  <span className={`w-[3px] animate-eq3 ${bg}`} />
+                  <span className="w-[3px] animate-eq1 bg-accent" />
+                  <span className="w-[3px] animate-eq2 bg-accent" />
+                  <span className="w-[3px] animate-eq3 bg-accent" />
                 </span>
               )}
             </li>

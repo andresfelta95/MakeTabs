@@ -9,7 +9,7 @@ interface PipelineStatusProps {
 
 const steps = [
   { key: "downloading", label: "Downloading audio" },
-  { key: "separating", label: "Separating guitar track" },
+  { key: "separating", label: "Separating the guitar (can take a few minutes)" },
   { key: "detecting", label: "Detecting guitar" },
   { key: "transcribing", label: "Transcribing notes" },
   { key: "building", label: "Building tabs" },
@@ -44,7 +44,6 @@ export default function PipelineStatus({ job }: PipelineStatusProps) {
         steps={steps}
         status={job.status}
         currentStep={job.current_step}
-        accent="accent"
         error={job.status === "failed" ? job.error : null}
       />
     </div>

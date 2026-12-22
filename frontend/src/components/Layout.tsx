@@ -1,6 +1,7 @@
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useTheme } from "../context/ThemeContext";
+import { EIGHTBITIFY_URL } from "../lib/eightbitify";
 import { loginHref } from "../lib/safeNext";
 import PixelSprite from "./PixelSprite";
 import { SPRITES } from "../lib/sprites";
@@ -14,7 +15,12 @@ export default function Layout({ children }: LayoutProps) {
   const { theme, toggle } = useTheme();
 
   return (
-    <div className="min-h-screen bg-base text-primary">
+    <div className="flex min-h-screen flex-col bg-base text-primary">
+      {import.meta.env.VITE_TEST_VERSION && (
+        <p className="bg-accent px-3 py-1.5 text-center text-xs font-semibold text-on-accent">
+          Preview of the new MakeTabs. Nothing you do here changes tabs.paisbru.com.
+        </p>
+      )}
       <header className="sticky top-0 z-10 border-b border-theme bg-elevated/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2 sm:gap-6">
@@ -27,8 +33,7 @@ export default function Layout({ children }: LayoutProps) {
 
             <nav className="flex items-center gap-0.5 sm:gap-1" aria-label="Main">
               <PageLink to="/" label="Home" sprite={SPRITES.amp} />
-              <PageLink to="/tabs" label="Tabs" sprite={SPRITES.pick} accent="accent" />
-              <PageLink to="/16bit" label="16-bit" sprite={SPRITES.cart} accent="chip" />
+              <PageLink to="/tabs" label="Tabs" sprite={SPRITES.pick} />
             </nav>
           </div>
 
@@ -49,7 +54,13 @@ export default function Layout({ children }: LayoutProps) {
         {/* Amp power-line: a hairline of warm glow under the header */}
         <div className="h-px w-full bg-gradient-to-r from-transparent via-accent/50 to-transparent" />
       </header>
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6">{children}</main>
+      <footer className="px-4 py-6 text-center text-xs text-secondary">
+        Want an 8-bit version?{" "}
+        <a href={EIGHTBITIFY_URL} className="underline underline-offset-2 hover:text-primary">
+          Try 8bitify
+        </a>
+      </footer>
     </div>
   );
 }
@@ -58,25 +69,22 @@ function PageLink({
   to,
   label,
   sprite,
-  accent = "accent",
 }: {
   to: string;
   label: string;
   sprite: (typeof SPRITES)[keyof typeof SPRITES];
-  accent?: "accent" | "chip";
 }) {
-  const activeColor = accent === "chip" ? "text-chip bg-chip/10" : "text-accent bg-accent-soft";
   return (
     <NavLink
       to={to}
       end={to === "/"}
       className={({ isActive }) =>
         `flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 text-sm font-semibold transition-colors sm:px-2.5 ${
-          isActive ? activeColor : "text-secondary hover:bg-card-hover hover:text-primary"
+          isActive ? "bg-accent-soft text-accent" : "text-secondary hover:bg-card-hover hover:text-primary"
         }`
       }
     >
-      {/* Phones get labels only — three sprites plus labels don't fit at 375px. */}
+      {/* Phones get labels only. */}
       <PixelSprite sprite={sprite} className="hidden h-4 w-4 shrink-0 sm:block" />
       {label}
     </NavLink>

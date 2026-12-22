@@ -25,7 +25,7 @@ nothing in it can be traced back to La Cuerda. No copy is kept in this repo.
 
 | Rule | Where |
 |---|---|
-| Fetch only when a user requests a song, never in bulk | `services/lacuerda_source.find_sheet`, called only from the tab/chiptune jobs |
+| Fetch only when a user requests a song, never in bulk | `services/lacuerda_source.find_sheet`, called only from the tab jobs |
 | ≥ 5 s between requests, process-wide; can't be configured lower | `lacuerda_client.min_interval()` / `_wait_for_slot()` |
 | Each page downloaded once | disk cache, 30 days (`LACUERDA_CACHE_DIR`, default `/app/audio/lacuerda-cache`) |
 | Identify ourselves | User-Agent `MakeTabs/1.0 (+https://tabs.paisbru.com)` |

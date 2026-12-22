@@ -1,22 +1,16 @@
-# UI design system — "backstage amp-rig, 16-bit"
+# Design: "backstage amp-rig" in pixel art
 
-One concept drives the whole frontend: **a backstage amp-rig at night** — warm
+One idea drives the whole frontend: **a backstage amp-rig at night**, warm
 tube-amber glow on stage-black. Light mode is the daylight version: warm paper,
-darker amber. The 16-bit/chiptune feature has its own sub-identity (violet,
-arcade-cab energy) so the two products are visually distinct at a glance.
+darker amber. On top of it sits a **pixel-art layer**: sprites, a sequencer-roll
+backdrop, a bitmap display typeface and square corners.
 
-The 2026-09 pass added a **pixel-art layer** on top of that: character-grid
-sprites, a sequencer-roll backdrop, bitmap display type and square chrome.
-It did not replace the amber/violet coding — **amber means tabs and violet
-means 16-bit is semantic, not decoration**, and it is the only part of the
-palette that survives the light/dark flip intact.
+## Colours (`frontend/src/index.css`)
 
-## Tokens (`frontend/src/index.css`)
-
-Everything themes through CSS variables; components use the utility classes, not
-raw colors. **Keep the class names stable** (`bg-base`, `bg-elevated`, `bg-card`,
-`bg-card-hover`, `text-primary`, `text-secondary`, `border-theme`) — the players'
-chrome and every page inherit a re-theme automatically.
+Everything themes through CSS variables. Components use the utility classes, not
+raw colours. **Keep the class names** (`bg-base`, `bg-elevated`, `bg-card`,
+`bg-card-hover`, `text-primary`, `text-secondary`, `border-theme`): every page and
+the players depend on them.
 
 | Token | Dark (default) | Light |
 |---|---|---|
@@ -27,113 +21,72 @@ chrome and every page inherit a re-theme automatically.
 | `--on-accent` | near-black | near-white |
 | `--chip` | `#a78bfa` violet | `#7c5cd6` violet |
 
-- **`--on-accent` is mandatory on amber fills** (`text-on-accent`): amber flips
-  from light (dark mode) to dark (light mode), so hardcoded `text-black` breaks
-  light-mode contrast.
-- Tailwind exposes `accent` and `chip` as theme-aware colors
-  (`tailwind.config.js` maps them to the CSS vars).
-- **Spotify green survives in exactly one place**: the "Continue with Spotify"
-  login button (brand requirement). Don't reintroduce it elsewhere.
+- **Amber is the product colour.** Violet (`chip`) is a quiet second colour, used
+  for chord names, the La Cuerda badge and the text download. The name is left
+  over from the 16-bit feature.
+- **Use `text-on-accent` on amber fills.** Amber flips from light (dark mode) to
+  dark (light mode), so a fixed `text-black` breaks contrast in light mode.
+- **Spotify green is only for the "Continue with Spotify" button** (their brand
+  rule).
 
 ### Pixel tokens
 
-Sprites use `"@"` (→ `currentColor`) for their main hue and these for the fixed
+Sprites use `"@"` (`currentColor`) for their main colour and these for the fixed
 parts, so **one grid works in both themes**:
 
 | Token | Role |
 |---|---|
-| `--pix-body` | cabinet / shell interior — dark in both themes |
-| `--pix-light` | panel face, folder fill — a translucent lift |
-| `--pix-hi` | tape reels, highlights — bright in both themes |
+| `--pix-body` | cabinet / shell interior, dark in both themes |
+| `--pix-light` | panel face, folder fill: a translucent lift |
+| `--pix-hi` | tape reels, highlights, bright in both themes |
 | `--pix-shade` | outline / shadow side |
-| `--pix-gold` | cartridge connectors, chip pins |
-| `--pix-mesh-a/b` | speaker grille slats |
+| `--pix-mesh-a` | speaker grille slats |
 | `--pix-grid`, `--pix-playhead`, `--pix-voice-*` | sequencer-roll backdrop |
 
 ## The pixel art
 
-There are **no image assets** — everything is generated markup.
+There are **no image files**, everything is generated markup.
 
-- **`src/lib/sprites.ts`** — 13 sprites authored as 16×16 character grids with a
-  per-sprite palette (`.` is transparent). A `import.meta.env.DEV` assertion
-  throws if a row is the wrong length or uses a colour not in the palette, so a
-  typo fails loudly instead of silently drawing a hole.
-- **`src/components/PixelSprite.tsx`** — renders a grid to SVG, collapsing runs
-  of identical pixels into single `<rect>`s, with `shapeRendering="crispEdges"`
-  so it stays sharp at any scale.
-- **`src/lib/tracker.ts` + `PianoRollBackdrop.tsx`** — the backdrop is a
-  sequencer roll: ruled lanes, bar lines, seeded note blocks banded by voice,
-  and a playhead sweeping across. Pure and seeded, so it never reflows.
-- **`src/components/pixel.tsx`** — `PixelPanel`, `PixelHeading`, `Led`,
-  `PixelMeter`, `PixelTag`. All take `accent: "accent" | "chip"`.
-- **`src/components/StepRack.tsx`** — the pipeline as a rack of channel strips,
-  shared by both viewers so a job looks the same whichever product made it.
-
-**Subject matter is the product.** The sprites are a pick, an amp cab, a
-cartridge, a DIP sound chip, a cassette, a folder, beamed notes, a magnifier —
-and the five waveforms the chiptune engine actually plays.
-
-### The waveform sprites are not decoration
-
-`CHANNEL_SPRITE` maps each chiptune channel to the waveform it is synthesised
-with: melody→square, harmony→sawtooth, lead→pulse, bass→triangle, drums→noise.
-`ChiptunePlayer` puts each sprite on its channel's mute button, so **the mute
-row doubles as a legend for what the song was rebuilt out of**. If the engine's
-waveform for a voice ever changes, change it here too or the UI starts lying.
+- `src/lib/sprites.ts`: six 16×16 character grids (pick, amp, cassette, folder,
+  notes, magnifier), each with its palette (`.` is transparent). In development a
+  wrong row length or an unknown colour throws an error, so a typo can't draw a
+  silent hole.
+- `src/components/PixelSprite.tsx`: draws a grid as SVG, sharp at any size.
+- `src/lib/tracker.ts` + `PianoRollBackdrop.tsx`: the backdrop, a sequencer roll
+  with a playhead. It is seeded, so it never changes between renders.
+- `src/components/pixel.tsx`: panels, headings, lights, meters and tags.
+- `src/components/StepRack.tsx`: the steps of a job as a rack of channel strips.
 
 ## Type
 
 Loaded in `frontend/index.html` (Google Fonts):
 
-- **Press Start 2P** — bitmap display face (`.font-pixel`, which also applies
-  the tracking and uppercasing it needs). **Short, fixed strings only**: brand,
-  section headers, badges, button labels, stat readouts. It is unreadable as
-  running text and has no lowercase to speak of.
-- **Bricolage Grotesque** — display for *variable-length* headings where bitmap
-  would break: song titles, "Results for …". `h1–h3` get it automatically.
-- **Space Grotesk** — body (default on `body`).
-- **JetBrains Mono** — durations, counts, tunings, error text (`font-mono`).
+- **Press Start 2P** (`.font-pixel`): **short, fixed strings only**, such as the
+  brand, section headers, badges and buttons. It is unreadable as running text.
+- **Bricolage Grotesque**: headings with variable length, such as song titles.
+  `h1`–`h3` get it automatically.
+- **Space Grotesk**: body text.
+- **JetBrains Mono** (`font-mono`): durations, counts, tunings, error text.
 
-Rule of thumb: if the string comes from user data or an API, it is **not**
-`font-pixel`.
+If a string comes from a user or an API, it is **not** `font-pixel`.
 
 ## Atmosphere
 
-- A fixed radial **stage-light glow** (`body::before`, `--glow`) falls from above
-  the header; `#root` sits above it.
-- The header has an amber **power-line hairline**.
-- **Corner brackets** (two per panel, opposite corners) replace rounded corners
-  as the "this is a unit on the rig" signal. The pixel layer has no border-radius.
-- **Glow and scanlines are dark-mode only** (`.pix-glow`, `.pix-scan` are
-  no-ops outside `.dark`). On warm paper a neon bloom reads as a printing
-  error, so light mode leans on weight and border instead.
-- Chiptune cards keep their scanline overlay; the eq bars (`animate-eq1/2/3`)
-  are still the processing indicator.
+- A fixed radial stage-light glow falls from above the header, which has an amber
+  hairline.
+- Corner brackets (two per panel, opposite corners) replace rounded corners.
+- **Glow is dark mode only** (`.pix-glow`). On paper it looks like a printing
+  error, so light mode uses weight and borders.
+- Moving bars (`animate-eq1/2/3`) mean "working on it".
 
 ## UX rules (learned, keep them)
 
-- **Never hide primary actions behind hover.** Track-row buttons are always
-  visible, labeled, with `title` tooltips.
-- Search is the hero action on Home; the hero collapses while searching.
-- Library cards are keyboard-accessible (`role="button"`, `tabIndex`, Enter).
-- Global `:focus-visible` amber ring; `prefers-reduced-motion` kills animations
-  **and hides the playhead** rather than freezing it mid-sweep.
-- Entrances (`.pix-rise`) are CSS with `animation-fill-mode: both`, not JS, so
-  content is readable even if the bundle is slow or blocked.
-
-## Scope guard
-
-The 2026-09 pixel pass was **frontend-visual only**. `ChiptunePlayer` and
-`TabPlayer` audio logic, scheduling, gains and envelopes were untouched — only
-their JSX. Two deliberate non-visual exceptions, both additive:
-
-1. **A Drums toggle was added** to `ChiptunePlayer`. Drums were always generated
-   and always default-muted, but `trackKeys` omitted them so there was no way to
-   turn them on. Still muted by default, still only rendered when the job has
-   drum patterns — the default mix is byte-for-byte unchanged.
-2. **Leftover Spanish strings** in `TabPlayer` and `BackendAudioPlayer` were
-   translated to match the rest of the app.
-
-Deploying UI changes = rebuild **`maketabs-frontend`** (see `DOS_AND_DONTS.md`).
-`PlaylistList.tsx` is back in use (Landing → "Your playlists", shown only when
-the account has Spotify linked) and restyled to the amp-rig system.
+- **Never hide the main actions behind hover.** Buttons on a song row are always
+  visible and labelled.
+- Search is the main action on the home page. The big heading folds away while
+  searching.
+- Library cards work with the keyboard (`role="button"`, `tabIndex`, Enter).
+- Amber focus ring everywhere. `prefers-reduced-motion` stops animations and hides
+  the playhead.
+- Entrances (`.pix-rise`) are CSS, not JS, so content is readable even when the
+  bundle is slow.

@@ -26,36 +26,36 @@ export function useSignInPrompt(): PromptApi {
   return ctx;
 }
 
-const COPY: Record<Reason, { tag: string; title: string; body: string; sprites: Sprite[] }> = {
+const COPY: Record<Reason, { tag: string; title: string; body: string; sprite: Sprite }> = {
   generate: {
     tag: "Guest mode",
-    title: "Sign in to request songs",
-    body: "Guests can play everything already in the library. To turn a new song into tabs or a 16-bit remake, sign in — email, Google or Spotify, no password.",
-    sprites: [SPRITES.pick, SPRITES.cart],
+    title: "Sign in to ask for songs",
+    body: "You can play every tab in the library without an account. To get the tab of a new song, sign in with your email, Google or Spotify. There is no password.",
+    sprite: SPRITES.pick,
   },
   folders: {
     tag: "Guest mode",
     title: "Sign in to save songs",
-    body: "Folders live on your account. Sign in to start your own collection of tabs and 16-bit tracks.",
-    sprites: [SPRITES.folder],
+    body: "Folders live on your account. Sign in to start your own collection of tabs.",
+    sprite: SPRITES.folder,
   },
   auth_required: {
     tag: "Guest mode",
     title: "Sign in to do that",
-    body: "That part of the rig needs an account. Sign in — email, Google or Spotify, no password.",
-    sprites: [SPRITES.amp],
+    body: "You need an account for that. Sign in with your email, Google or Spotify. There is no password.",
+    sprite: SPRITES.amp,
   },
   expired: {
     tag: "Signed out",
     title: "Your session ended",
     body: "You were signed out — maybe from another device, or it timed out. Sign in again to pick up where you left off.",
-    sprites: [SPRITES.amp],
+    sprite: SPRITES.amp,
   },
   spotify: {
     tag: "Spotify",
     title: "Connect Spotify",
     body: "Playlists come from your Spotify account. Link it once and your playlists show up on Home, ready to turn into tabs.",
-    sprites: [SPRITES.cassette],
+    sprite: SPRITES.cassette,
   },
 };
 
@@ -107,14 +107,8 @@ export function SignInPromptProvider({ children }: { children: ReactNode }) {
       >
         {copy && (
           <div className="text-center">
-            <div className="mb-4 flex items-center justify-center gap-3">
-              {copy.sprites.map((s, i) => (
-                <PixelSprite
-                  key={i}
-                  sprite={s}
-                  className={`h-9 w-9 pix-bob ${s === SPRITES.cart ? "text-chip pix-glow-chip" : "text-accent pix-glow"}`}
-                />
-              ))}
+            <div className="mb-4 flex justify-center">
+              <PixelSprite sprite={copy.sprite} className="h-9 w-9 pix-bob text-accent pix-glow" />
             </div>
             <span className="inline-block border border-accent/40 bg-accent-soft px-2 py-1 font-pixel text-[8px] text-accent">
               {copy.tag}

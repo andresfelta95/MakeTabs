@@ -2,21 +2,18 @@ import { useState } from "react";
 import PixelSprite from "./PixelSprite";
 import { SPRITES } from "../lib/sprites";
 import { useCreateFolder, useDeleteFolder, useFolders, useRenameFolder } from "../hooks/useFolders";
-import type { FolderItemType } from "../types";
 
 interface FolderBarProps {
-  kind: FolderItemType;
   totalCount: number;
   selectedId: string | null;
   onSelect: (folderId: string | null) => void;
-  accent: "accent" | "chip";
 }
 
 /**
- * Row of folder chips: "All songs", one chip per user folder (with the count
- * for this format), and a "+ New folder" chip that turns into an input.
+ * Row of folder chips: "All", one chip per user folder (with its song count),
+ * and a "+ New folder" chip that turns into an input.
  */
-export default function FolderBar({ kind, totalCount, selectedId, onSelect, accent }: FolderBarProps) {
+export default function FolderBar({ totalCount, selectedId, onSelect }: FolderBarProps) {
   const { data: folders } = useFolders();
   const createFolder = useCreateFolder();
   const renameFolder = useRenameFolder();
@@ -25,8 +22,7 @@ export default function FolderBar({ kind, totalCount, selectedId, onSelect, acce
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
 
-  const activeChip =
-    accent === "chip" ? "border-chip bg-chip text-white" : "border-accent bg-accent text-on-accent";
+  const activeChip = "border-accent bg-accent text-on-accent";
   const idleChip =
     "border-theme bg-card text-secondary hover:bg-card-hover hover:text-primary";
 
@@ -69,7 +65,7 @@ export default function FolderBar({ kind, totalCount, selectedId, onSelect, acce
       />
 
       {folders?.map((folder) => {
-        const count = kind === "tab" ? folder.tab_count : folder.chiptune_count;
+        const count = folder.tab_count;
         const active = selectedId === folder.id;
         return (
           <span key={folder.id} className="inline-flex items-center">

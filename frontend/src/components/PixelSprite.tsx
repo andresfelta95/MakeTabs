@@ -15,9 +15,8 @@ interface Props {
  * renderer antialiasing the pixel boundaries at large scales.
  *
  * A palette entry of "@" resolves to `currentColor`, so a sprite picks up the
- * text colour of whatever it sits in — that is how the same waveform sprite
- * renders amber in the tabs UI and violet in the 16-bit UI, and how every
- * sprite survives the light/dark theme flip.
+ * text colour of whatever it sits in, which is how every sprite survives the
+ * light/dark theme flip.
  *
  * Sizing is the caller's job (`className="w-4 h-4"`); the viewBox does the rest.
  */

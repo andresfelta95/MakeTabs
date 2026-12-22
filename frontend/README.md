@@ -1,52 +1,41 @@
-# MakeTabs Frontend
+# MakeTabs frontend
 
-React + Vite + TypeScript frontend for MakeTabs.
-
-## Stack
-
-- **React 18** + **TypeScript**
-- **Vite** — dev server + build
-- **TailwindCSS** — styling (Spotify-inspired dark theme)
-- **TanStack Query** — data fetching, caching, polling
-- **React Router v7** — client-side routing
-- **Axios** — HTTP client
-
-## Setup
+React 18, TypeScript, Vite, TailwindCSS, TanStack Query, React Router, Axios.
 
 ```bash
-npm install
-npm run dev   # starts at http://localhost:5173
+npm ci
+npm run dev        # http://localhost:5173, sends /api to a backend on :8000
+npm run dev:mock   # same, with the fake API in dev/mock-api.mjs (no backend)
+npm run lint
+npm run build
 ```
 
-The Vite dev server proxies `/auth`, `/spotify`, `/tabs` to `http://localhost:8000`,
-so you don't need to configure CORS during development.
+The switches of the fake API (sign in without the UI, error codes, …) are listed
+at the top of `dev/mock-api.mjs`.
 
 ## Pages
 
-| Route | Description |
-|-------|-------------|
-| `/login` | Spotify login button |
-| `/` | Playlist browser + search |
-| `/tabs/:jobId` | Tab viewer + pipeline status |
+| Route | Page |
+|-------|------|
+| `/` | Search, playlists, how it works |
+| `/tabs` | Library: "Everything" for all, "Mine" and folders with an account |
+| `/tab/:jobId` | One tab: progress, player, tab, downloads |
+| `/login`, `/auth/email`, `/callback` | Sign-in |
+| `/account` | Profile, sign-in methods, devices. The only page that needs an account |
+| `/16bit`, `/chiptune/*` | Redirect to 8bitify (nginx does it for full page loads) |
 
-## Key Patterns
+## Good to know
 
-### Auth guard
-`AuthGuard` in `App.tsx` wraps protected routes. It calls `GET /auth/me` — if the
-session cookie is missing or expired, it redirects to `/login`.
+- `useAuth()` says who is here. Guests can open every page but `/account`; a
+  control that needs an account opens the shared `SignInPrompt`.
+- Every call goes through `api/client.ts` (base URL `/api`).
+- `useTabJob` polls a job every 2 seconds until it is done or failed.
+- Page logic lives in `hooks/`, markup in `pages/` and `components/`.
+- Colours, type and sprites: [../docs/DESIGN.md](../docs/DESIGN.md).
 
-### Polling
-`useTabJob` in `hooks/useSpotify.ts` polls `GET /tabs/:jobId` every 2 seconds while
-`status` is `pending` or `processing`. Stops automatically when done or failed.
+## Build arguments (Dockerfile)
 
-### Search debounce
-`SearchBar` debounces input by 400ms before triggering a query, to avoid hammering
-the Spotify API on every keystroke.
-
-## Styling
-
-Colors are defined in `tailwind.config.js` under `theme.extend.colors.spotify`.
-The design uses Spotify's actual dark palette:
-- Background: `#121212`
-- Cards: `#282828`
-- Accent: `#1DB954` (Spotify green)
+| Argument | Default | What |
+|---|---|---|
+| `VITE_TEST_VERSION` | empty | `1` shows the "Preview of the new MakeTabs" banner on every page |
+| `BACKEND_HOST` | `maketabs-backend` | Container that gets `/api` |

@@ -2,15 +2,14 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Backstage amp-rig, 16-bit ────────────────────────────────────────────
+/* ── Backstage amp-rig, pixel art ─────────────────────────────────────────
    Warm tube-amber glow on stage-black; light mode is warm paper in daylight.
    The 2026-09 pass kept every token name and both themes and added a pixel
    layer on top: character-grid sprites, a sequencer-roll backdrop, bitmap
    display type and chunky square chrome.
 
-   Amber still means "tabs" and violet still means "16-bit" — that coding is
-   semantic, not decoration, so the pixel pass inherited it rather than
-   replacing it. */
+   Amber is the brand and every action. Violet (--chip) is the second colour:
+   chord names, source links and the TXT download. */
 
 @layer base {
   :root {
@@ -24,16 +23,14 @@
     --accent:      #b45309; /* amber-700 — AA on paper */
     --on-accent:   #fffdf9;
     --accent-soft: rgba(180, 83, 9, 0.12);
-    --chip:        #7c5cd6; /* 16-bit violet */
+    --chip:        #7c5cd6; /* violet, second colour */
     --glow:        rgba(217, 119, 6, 0.07);
 
     /* Pixel-art palette. Sprites use "@" (currentColor) for their main hue and
        these for the fixed parts, so one grid works in both themes. */
     --pix-shade:  rgba(28, 23, 18, 0.55); /* outline / shadow side */
     --pix-light:  rgba(28, 23, 18, 0.14); /* highlight / panel face */
-    --pix-gold:   #a16207;                /* connectors, pins */
-    --pix-mesh-a: rgba(28, 23, 18, 0.30); /* speaker grille slats */
-    --pix-mesh-b: rgba(28, 23, 18, 0.16);
+    --pix-mesh-a: rgba(28, 23, 18, 0.30); /* speaker grille */
     --pix-body:   rgba(28, 23, 18, 0.78); /* cabinet / shell interior */
     --pix-hi:     #ffffff;                /* tape reels, highlights */
 
@@ -62,9 +59,7 @@
 
     --pix-shade:  rgba(0, 0, 0, 0.55);
     --pix-light:  rgba(244, 238, 227, 0.22);
-    --pix-gold:   #f5b942;
     --pix-mesh-a: rgba(244, 238, 227, 0.22);
-    --pix-mesh-b: rgba(244, 238, 227, 0.10);
     --pix-body:   rgba(0, 0, 0, 0.62);
     --pix-hi:     #f4eee3;
 
@@ -128,12 +123,6 @@
 
   /* ── Pixel layer ──────────────────────────────────────────────────── */
 
-  /* Nothing in the art may interpolate: a sprite scaled 8× shows 8× squares. */
-  .pixelated {
-    image-rendering: pixelated;
-    image-rendering: -moz-crisp-edges;
-  }
-
   /* Bitmap display face needs air between glyphs or it reads as a wall.
      Short strings only — it is unreadable as running text. */
   .font-pixel {
@@ -148,24 +137,6 @@
   .pix-glow { filter: none; }
   .dark .pix-glow {
     filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.4));
-  }
-  .pix-glow-chip { filter: none; }
-  .dark .pix-glow-chip {
-    filter: drop-shadow(0 0 3px rgba(167, 139, 250, 0.45));
-  }
-
-  /* Scanlines over cartridge art. Dark mode only, same reason. */
-  .pix-scan { position: relative; }
-  .dark .pix-scan::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: repeating-linear-gradient(
-      0deg,
-      rgba(0, 0, 0, 0.28) 0 1px,
-      transparent 1px 3px
-    );
   }
 }
 

@@ -6,9 +6,7 @@ import { Led } from "./pixel";
 interface TrackCardProps {
   track: Track;
   onGenerateTabs: (spotifyId: string) => void;
-  onGenerateChiptune?: (spotifyId: string) => void;
   isLoading?: boolean;
-  chiptuneLoading?: boolean;
   tabInfo?: CachedTabInfo;
 }
 
@@ -23,9 +21,7 @@ function formatDuration(ms: number | null): string {
 export default function TrackCard({
   track,
   onGenerateTabs,
-  onGenerateChiptune,
   isLoading,
-  chiptuneLoading,
   tabInfo,
 }: TrackCardProps) {
   const hasCachedTab = tabInfo?.status === "done";
@@ -51,7 +47,7 @@ export default function TrackCard({
         <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-primary">
           <span className="truncate">{track.title}</span>
           {hasCachedTab && (
-            <span title="Tab already generated" className="shrink-0">
+            <span title="This tab is ready" className="shrink-0">
               <Led />
             </span>
           )}
@@ -71,7 +67,7 @@ export default function TrackCard({
         <button
           onClick={() => onGenerateTabs(track.spotify_id)}
           disabled={isLoading}
-          title={hasCachedTab ? "Open the generated tab" : "Transcribe the guitar into tabs"}
+          title={hasCachedTab ? "Open the tab" : "Make a guitar tab of this song"}
           className={`flex items-center gap-1.5 border px-3 py-1.5 font-pixel text-[8px] transition-all
                      disabled:cursor-not-allowed disabled:opacity-50
                      ${
@@ -89,26 +85,6 @@ export default function TrackCard({
             </>
           )}
         </button>
-
-        {onGenerateChiptune && (
-          <button
-            onClick={() => onGenerateChiptune(track.spotify_id)}
-            disabled={chiptuneLoading}
-            title="Remake this song as a 16-bit chiptune"
-            className="flex items-center gap-1.5 border border-chip/60 px-3 py-1.5 font-pixel text-[8px] text-chip
-                       transition-all hover:bg-chip hover:text-white
-                       disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {chiptuneLoading ? (
-              "…"
-            ) : (
-              <>
-                <PixelSprite sprite={SPRITES.cart} className="h-3.5 w-3.5" />
-                16-bit
-              </>
-            )}
-          </button>
-        )}
       </div>
     </div>
   );

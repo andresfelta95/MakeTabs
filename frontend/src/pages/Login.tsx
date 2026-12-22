@@ -1,44 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import PixelSprite from "../components/PixelSprite";
 import PianoRollBackdrop from "../components/PianoRollBackdrop";
-import CodeInput, { CODE_LENGTH, type CodeInputHandle } from "../components/CodeInput";
+import CodeInput from "../components/CodeInput";
 import { AppleLogo, GoogleG, MailIcon, SpotifyIcon } from "../components/BrandIcons";
 import { SPRITES } from "../lib/sprites";
 import { rememberSpotifyReturn, safeNext } from "../lib/safeNext";
-import { providerLoginUrl, startEmailLogin, verifyEmailCode } from "../api/auth";
-import { errorDetail, errorStatus } from "../api/client";
-import { ME_KEY, useAuth, useProviders } from "../hooks/useAuth";
-import type { User } from "../types";
+import { providerLoginUrl } from "../api/auth";
+import { useAuth, useProviders } from "../hooks/useAuth";
+import { useEmailLogin } from "../hooks/useEmailLogin";
 import { loginErrorMessage } from "../lib/authErrors";
-
-/** 400 / 429 bodies from `POST /auth/email/verify`. */
-function verifyErrorMessage(err: unknown): string {
-  const detail = errorDetail(err);
-  if (errorStatus(err) === 429 || detail === "rate_limited")
-    return "Too many tries from here. Wait a few minutes, then request a new code.";
-  switch (detail) {
-    case "invalid_code":
-      return "That code isn't right. Check the email and try again.";
-    case "expired":
-      return "That code has expired. Send yourself a new one.";
-    case "too_many_attempts":
-      return "Too many wrong codes. Send yourself a new one.";
-    default:
-      return "Couldn't check that code — the rig didn't answer. Try again in a moment.";
-  }
-}
-
-function startErrorMessage(err: unknown): string {
-  const status = errorStatus(err);
-  if (status === 429) return "Too many codes requested. Wait a few minutes before asking for another.";
-  if (status === 400 || status === 422) return "That doesn't look like an email address.";
-  return "Couldn't send the code — the rig didn't answer. Try again in a moment.";
-}
-
-const RESEND_COOLDOWN = 30; // seconds
-const EMPTY: string[] = Array<string>(CODE_LENGTH).fill("");
 
 export default function Login() {
   const [params] = useSearchParams();
@@ -62,96 +32,13 @@ function LoginScreen({
   errorCode: string | null;
   signedIn: boolean;
 }) {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { data: providers } = useProviders();
-
-  const [step, setStep] = useState<"choose" | "code">("choose");
-  const [email, setEmail] = useState("");
-  const [sending, setSending] = useState(false);
-  const [startError, setStartError] = useState<string | null>(null);
-
-  const [digits, setDigits] = useState<string[]>(EMPTY);
-  const [verifying, setVerifying] = useState(false);
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
-  const lastTried = useRef<string | null>(null);
-  const codeRef = useRef<CodeInputHandle>(null);
-  const emailRef = useRef<HTMLInputElement>(null);
+  const {
+    step, email, setEmail, emailRef, submitEmail, sending, startError,
+    digits, changeDigits, codeRef, verifying, codeError, notice, cooldown, resend, changeEmail,
+  } = useEmailLogin(next);
 
   const bannerError = errorCode ? loginErrorMessage(errorCode) : null;
-
-  // Resend cooldown ticker.
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
-
-  useEffect(() => {
-    if (step === "code") codeRef.current?.focus(0);
-  }, [step]);
-
-  const sendCode = async (isResend: boolean) => {
-    setSending(true);
-    setStartError(null);
-    setNotice(null);
-    try {
-      await startEmailLogin(email.trim(), next);
-      setStep("code");
-      setCooldown(RESEND_COOLDOWN);
-      if (isResend) {
-        setDigits(EMPTY);
-        setCodeError(null);
-        lastTried.current = null;
-        setNotice("New code sent. Older codes no longer work.");
-        codeRef.current?.focus(0);
-      }
-    } catch (err) {
-      const msg = startErrorMessage(err);
-      if (isResend) setCodeError(msg);
-      else setStartError(msg);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const onEmailSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setStartError("Enter the email address you want to sign in with.");
-      emailRef.current?.focus();
-      return;
-    }
-    void sendCode(false);
-  };
-
-  // Auto-submit once all six boxes are filled (once per distinct code).
-  useEffect(() => {
-    const code = digits.join("");
-    if (step !== "code" || code.length !== CODE_LENGTH || verifying || lastTried.current === code) return;
-    lastTried.current = code;
-    setVerifying(true);
-    setCodeError(null);
-    setNotice(null);
-    verifyEmailCode(email.trim(), code)
-      .then((me: User) => {
-        // Drop anything cached while a guest; keep the fresh identity.
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
-        queryClient.setQueryData(ME_KEY, me);
-        navigate(next, { replace: true });
-      })
-      .catch((err: unknown) => {
-        setCodeError(verifyErrorMessage(err));
-        setDigits(EMPTY);
-        lastTried.current = null;
-        setTimeout(() => codeRef.current?.focus(0), 0);
-      })
-      .finally(() => setVerifying(false));
-    // Runs per code attempt; email/next/navigate don't change mid-attempt.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [digits, step]);
 
   const showGoogle = providers?.google === true;
   const showApple = providers?.apple === true;
@@ -181,8 +68,7 @@ function LoginScreen({
             </span>
           </Link>
           <p className="mt-2 text-sm text-secondary">
-            Sign in to request any song as <span className="text-accent">tabs</span> or{" "}
-            <span className="text-chip">16-bit</span>.
+            Sign in to get guitar tabs for any song.
           </p>
         </div>
 
@@ -260,7 +146,7 @@ function LoginScreen({
                     <span className="h-px flex-1 bg-current opacity-15" />
                   </div>
 
-                  <form onSubmit={onEmailSubmit} noValidate>
+                  <form onSubmit={submitEmail} noValidate>
                     <label htmlFor="login-email" className="mb-1.5 block text-sm font-semibold text-primary">
                       Email
                     </label>
@@ -311,10 +197,7 @@ function LoginScreen({
                 <CodeInput
                   ref={codeRef}
                   digits={digits}
-                  onChange={(d) => {
-                    setDigits(d);
-                    if (codeError) setCodeError(null);
-                  }}
+                  onChange={changeDigits}
                   disabled={verifying}
                   invalid={!!codeError}
                   describedBy="code-help code-status"
@@ -339,7 +222,7 @@ function LoginScreen({
               <div className="mt-5 flex flex-col gap-2">
                 <button
                   type="button"
-                  onClick={() => void sendCode(true)}
+                  onClick={resend}
                   disabled={cooldown > 0 || sending}
                   className="border border-theme px-4 py-2.5 font-pixel text-[8px] text-secondary transition-colors
                              enabled:hover:border-accent/40 enabled:hover:text-primary disabled:opacity-60"
@@ -352,14 +235,7 @@ function LoginScreen({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setStep("choose");
-                    setDigits(EMPTY);
-                    setCodeError(null);
-                    setNotice(null);
-                    lastTried.current = null;
-                    setTimeout(() => emailRef.current?.focus(), 0);
-                  }}
+                  onClick={changeEmail}
                   className="py-1.5 text-xs text-secondary underline-offset-2 hover:text-primary hover:underline"
                 >
                   Use a different email
@@ -375,7 +251,7 @@ function LoginScreen({
           </Link>
         </p>
         <p className="mt-3 text-center text-xs text-secondary">
-          Guests can play everything in the library. An account lets you request new songs and keep folders.
+          You can play every tab without an account. With one, you can ask for new songs and keep folders.
         </p>
       </main>
     </div>

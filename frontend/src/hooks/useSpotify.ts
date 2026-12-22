@@ -7,9 +7,6 @@ import {
   getTabJob,
   getTabStatuses,
   getTabHistory,
-  generateChiptune,
-  getChiptuneJob,
-  getChiptuneHistory,
 } from "../api/spotify";
 
 export function usePlaylists(limit = 20, offset = 0, enabled = true) {
@@ -76,46 +73,6 @@ export function useTabHistory(enabled = true) {
   return useQuery({
     queryKey: ["tab-history"],
     queryFn: () => getTabHistory(),
-    enabled,
-    staleTime: 30_000,
-    refetchInterval: (query) => {
-      const jobs = query.state.data ?? [];
-      const hasActive = jobs.some(j => j.status === "pending" || j.status === "processing");
-      return hasActive ? 3000 : false;
-    },
-    refetchIntervalInBackground: true,
-  });
-}
-
-export function useChiptuneJob(jobId: string | null) {
-  return useQuery({
-    queryKey: ["chiptune-job", jobId],
-    queryFn: () => getChiptuneJob(jobId!),
-    enabled: !!jobId,
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return status === "pending" || status === "processing" ? 2000 : false;
-    },
-    refetchIntervalInBackground: true,
-  });
-}
-
-export function useGenerateChiptune() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => generateChiptune(id),
-    onSuccess: (data) => {
-      queryClient.setQueryData(["chiptune-job", data.job_id], data);
-      queryClient.invalidateQueries({ queryKey: ["chiptune-history"] });
-    },
-  });
-}
-
-/** Account-only: pass `enabled={!!user}` so guests never ask. */
-export function useChiptuneHistory(enabled = true) {
-  return useQuery({
-    queryKey: ["chiptune-history"],
-    queryFn: () => getChiptuneHistory(),
     enabled,
     staleTime: 30_000,
     refetchInterval: (query) => {

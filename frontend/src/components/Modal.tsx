@@ -1,6 +1,5 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { Accent } from "./pixel";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -14,7 +13,6 @@ interface ModalProps {
   describedBy?: string;
   /** Focused on open; defaults to the first focusable element. */
   initialFocusRef?: RefObject<HTMLElement | null>;
-  accent?: Accent;
   children: ReactNode;
 }
 
@@ -32,7 +30,6 @@ export default function Modal({
   labelledBy,
   describedBy,
   initialFocusRef,
-  accent = "accent",
   children,
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -100,8 +97,6 @@ export default function Modal({
 
   if (!open) return null;
 
-  const bracket = accent === "chip" ? "border-chip" : "border-accent";
-
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
       <div
@@ -118,8 +113,8 @@ export default function Modal({
         tabIndex={-1}
         className="pix-rise relative w-full max-w-sm border border-theme bg-elevated p-6 text-primary shadow-2xl focus:outline-none"
       >
-        <span aria-hidden className={`absolute left-0 top-0 h-2.5 w-2.5 border-l border-t ${bracket} opacity-80`} />
-        <span aria-hidden className={`absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r ${bracket} opacity-80`} />
+        <span aria-hidden className="absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-accent opacity-80" />
+        <span aria-hidden className="absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-accent opacity-80" />
         {children}
       </div>
     </div>,

@@ -71,48 +71,6 @@ function tabData() {
   };
 }
 
-function chiptuneData() {
-  // Shape of a transcribed song (algo 3.0.0): exact times in seconds (t, len),
-  // loudness (vel), no drums, and the self-check the backend stores.
-  const bpm = 132;
-  const slot = 60 / bpm / 4;
-  const tonal = (waveform, base) => ({
-    waveform,
-    sections: [
-      {
-        name: "Section 1",
-        measures: [0, 1, 2, 3].map((m) => ({
-          notes: [0, 4, 8, 12].map((beat, k) => ({
-            pitch: base + ((m * 2 + k * 3) % 12),
-            beat,
-            dur: 3,
-            t: Number(((m * 16 + beat) * slot + 0.011 * k).toFixed(4)),
-            len: Number((3 * slot * (0.8 + 0.1 * k)).toFixed(4)),
-            vel: [1, 0.7, 0.85, 0.55][k],
-          })),
-        })),
-      },
-    ],
-  });
-  return {
-    bpm,
-    source: "transcribed",
-    accuracy: { supported: 0.9, coverage: 0.8, notes: 48, drum_hits: 32 },
-    tracks: {
-      melody: tonal("square", 72),
-      harmony: tonal("sawtooth", 64),
-      bass: tonal("triangle", 40),
-      drums: {
-        waveform: "noise",
-        patterns: [0, 1, 2, 3].flatMap((measure) =>
-          [[0, "kick"], [4, "snare"], [8, "kick"], [12, "snare"], [0, "hihat"], [4, "hihat"], [8, "hihat"], [12, "hihat"]]
-            .map(([beat, type]) => ({ measure, beat, type, t: Number(((measure * 16 + beat) * slot).toFixed(4)), vel: 0.8 })),
-        ),
-      },
-    },
-  };
-}
-
 const TAB_JOBS = Array.from({ length: 46 }, (_, i) => ({
   job_id: `tab-${i}`,
   status: "done",
@@ -124,17 +82,6 @@ const TAB_JOBS = Array.from({ length: 46 }, (_, i) => ({
   track: track(i),
   created_at: iso(i * 90),
   completed_at: iso(i * 90 - 5),
-}));
-
-const CHIP_JOBS = Array.from({ length: 23 }, (_, i) => ({
-  job_id: `chip-${i}`,
-  status: "done",
-  current_step: null,
-  chiptune_data: chiptuneData(),
-  error: null,
-  track: track(i + 3),
-  created_at: iso(i * 120),
-  completed_at: iso(i * 120 - 5),
 }));
 
 const state = {
@@ -262,6 +209,12 @@ const PLAYLISTS = [
   { id: "pl-4", name: "Someone else's mix", track_count: 30, image_url: null, shared: false },
 ];
 
+const folderOut = (f) => ({ id: f.id, name: f.name, created_at: f.created_at, tab_count: f.songs.length });
+const folderItem = (spotifyId) => {
+  const job = TAB_JOBS.find((j) => j.track.spotify_id === spotifyId);
+  return { id: `item-${spotifyId}`, item_type: "tab", added_at: iso(0), track: job.track, job_id: job.job_id, job_status: job.status };
+};
+
 // ── router ───────────────────────────────────────────────────────────────
 
 export async function handle(req, res) {
@@ -360,7 +313,6 @@ export async function handle(req, res) {
 
   // ── catalog (public)
   if (path === "/catalog/tabs") return send(res, 200, page(TAB_JOBS, url));
-  if (path === "/catalog/chiptunes") return send(res, 200, page(CHIP_JOBS, url));
 
   // ── tabs
   if (path === "/tabs/statuses") {
@@ -387,15 +339,6 @@ export async function handle(req, res) {
     return job ? send(res, 200, job) : send(res, 404, { detail: "not_found" });
   }
 
-  // ── chiptune
-  if (path === "/chiptune/history") return u ? send(res, 200, CHIP_JOBS.slice(0, 2)) : authRequired(res);
-  if (path === "/chiptune/generate" && m === "POST") return u ? send(res, 200, CHIP_JOBS[0]) : authRequired(res);
-  const chip = path.match(/^\/chiptune\/([\w-]+)$/);
-  if (chip) {
-    const job = CHIP_JOBS.find((j) => j.job_id === chip[1]);
-    return job ? send(res, 200, job) : send(res, 404, { detail: "not_found" });
-  }
-
   // ── spotify
   if (path === "/spotify/search") {
     if (!u) return authRequired(res);
@@ -417,20 +360,42 @@ export async function handle(req, res) {
     return send(res, 200, { items: PLAYLISTS, total: PLAYLISTS.length, limit: 50, offset: 0 });
   }
 
-  // ── folders (just enough for the UI)
+  // ── folders
   if (path.startsWith("/folders")) {
     if (!u) return authRequired(res);
-    if (path === "/folders" && m === "GET") return send(res, 200, state.folders);
+    if (path === "/folders" && m === "GET") return send(res, 200, state.folders.map(folderOut));
     if (path === "/folders" && m === "POST") {
       const body = await readJson(req);
-      const f = { id: `f${state.folders.length + 1}`, name: body.name, created_at: iso(0), tab_count: 0, chiptune_count: 0 };
+      const f = { id: `f${Date.now()}`, name: body.name, created_at: iso(0), songs: [] };
       state.folders.push(f);
-      return send(res, 201, f);
+      return send(res, 200, folderOut(f));
     }
-    if (path === "/folders/memberships") return send(res, 200, {});
-    const f = path.match(/^\/folders\/([\w-]+)$/);
-    if (f) return send(res, 200, { id: f[1], name: "Folder", created_at: iso(0), items: [] });
-    return send(res, 200, {});
+    if (path === "/folders/memberships") {
+      const out = {};
+      for (const f of state.folders) for (const id of f.songs) (out[id] ??= []).push(f.id);
+      return send(res, 200, out);
+    }
+    const one = path.match(/^\/folders\/([\w-]+)(\/items)?$/);
+    const f = one && state.folders.find((x) => x.id === one[1]);
+    if (!f) return send(res, 404, { detail: "Folder not found" });
+    if (one[2] && m === "POST") {
+      const { spotify_track_id: id } = await readJson(req);
+      if (!f.songs.includes(id)) f.songs.unshift(id);
+      return send(res, 200, folderItem(id));
+    }
+    if (one[2] && m === "DELETE") {
+      f.songs = f.songs.filter((id) => id !== url.searchParams.get("spotify_track_id"));
+      return send(res, 204);
+    }
+    if (m === "PATCH") {
+      f.name = (await readJson(req)).name;
+      return send(res, 200, folderOut(f));
+    }
+    if (m === "DELETE") {
+      state.folders = state.folders.filter((x) => x !== f);
+      return send(res, 204);
+    }
+    return send(res, 200, { id: f.id, name: f.name, created_at: f.created_at, items: f.songs.map(folderItem) });
   }
 
   return send(res, 404, { detail: "Not Found" });

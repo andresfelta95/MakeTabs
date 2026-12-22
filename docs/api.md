@@ -1,173 +1,91 @@
-# API Reference
+# API reference
 
-Base URL: `http://localhost:8000`
+Paths as the backend sees them. The browser puts `/api` in front
+(`/api/tabs/history`); nginx, or the Vite dev server, removes it.
 
-All endpoints return JSON. Auth endpoints set/read a session cookie (`maketabs_session`).
+Everything answers JSON, except the audio file and the sign-in redirects.
+Sign-in (`/auth/*`), sessions, error codes and the full table of who may call
+what are in [accounts.md](accounts.md). Short version: guests can read, an
+account can ask for songs and keep folders, and playlists need a linked Spotify.
 
----
+A request that needs an account answers 401 `{"detail": "auth_required"}`.
+Requests that change something must come from the site itself (`Origin` check).
 
-## Auth
+## Shapes
 
-### `GET /auth/login`
-Redirects the browser to Spotify's OAuth authorization page.
-
-**Response:** 302 redirect to Spotify
-
----
-
-### `GET /auth/callback`
-Spotify redirects here after user authorizes. Exchanges code for tokens, stores user, sets session cookie.
-
-**Query params:** `code`, `state`
-**Response:** 302 redirect to frontend `/`
-
----
-
-### `GET /auth/logout`
-Clears session cookie.
-
-**Response:**
-```json
-{ "message": "Logged out" }
-```
-
----
-
-### `GET /auth/me`
-Returns the current authenticated user.
-
-**Auth:** session cookie required
-
-**Response:**
+**Track**
 ```json
 {
-  "id": "uuid",
-  "spotify_id": "spotify_user_id",
-  "display_name": "Andre"
+  "spotify_id": "track_id", "title": "Neon Harbor", "artist": "The Static Pines",
+  "album": "Album 1", "duration_ms": 382000, "preview_url": null,
+  "image_url": "https://…", "has_guitar": true
 }
 ```
 
-**Error:** `401` if not authenticated
-
----
-
-## Spotify (proxied)
-
-All endpoints require authentication (session cookie).
-
-### `GET /spotify/playlists`
-Returns the user's Spotify playlists.
-
-**Query params:**
-- `limit` (int, default 20, max 50)
-- `offset` (int, default 0)
-
-**Response:**
+**Tab job**
 ```json
 {
-  "items": [
-    {
-      "id": "spotify_playlist_id",
-      "name": "My Playlist",
-      "track_count": 42,
-      "image_url": "https://..."
-    }
-  ],
-  "total": 100,
-  "limit": 20,
-  "offset": 0
+  "job_id": "uuid",
+  "status": "pending | processing | done | failed",
+  "current_step": "transcribing",
+  "has_guitar": true,
+  "tab_data": { },
+  "source": "ml | lacuerda",
+  "error": null,
+  "track": { },
+  "created_at": "iso", "completed_at": "iso"
 }
 ```
-
----
-
-### `GET /spotify/playlists/{playlist_id}/tracks`
-Returns tracks in a playlist.
-
-**Query params:** `limit`, `offset`
-
-**Response:**
-```json
-{
-  "items": [
-    {
-      "spotify_id": "track_id",
-      "title": "Comfortably Numb",
-      "artist": "Pink Floyd",
-      "album": "The Wall",
-      "duration_ms": 382000,
-      "preview_url": "https://...",
-      "image_url": "https://..."
-    }
-  ],
-  "total": 42
-}
-```
-
----
-
-### `GET /spotify/search`
-Searches Spotify tracks.
-
-**Query params:**
-- `q` (string, required) — search query
-- `limit` (int, default 20)
-- `offset` (int, default 0)
-
-**Response:** same shape as playlist tracks
-
----
-
-### `GET /spotify/tracks/{spotify_track_id}`
-Returns a single track's metadata.
-
-**Response:** single track object (same shape as above)
-
----
+`tab_data` is `null` until the job is done (format:
+[architecture.md](architecture.md#tab-json-format)). `has_guitar` is `null`
+until the pipeline has checked.
 
 ## Tabs
 
-### `POST /tabs/generate`
-Request tab generation for a track.
+| Method & path | Who | Notes |
+|---|---|---|
+| `POST /tabs/generate` `{spotify_track_id, force?}` | account | Tab job. Reuses the stored tab unless it failed, is from an older algorithm, or `force` is true. 429 `generation_rate_limited` over the hourly limit |
+| `GET /tabs/history?limit=` | account | Your tab jobs, newest request first, one per song |
+| `GET /tabs/{job_id}` | any | One tab job. Poll it while `pending` or `processing` |
+| `GET /tabs/{job_id}/audio` | any | The rendered audio file. 404 if there is none (only La Cuerda tabs get one) |
+| `GET /tabs/track/{spotify_id}` | account | Latest tab job of a song, 404 if none |
+| `GET /tabs/statuses?ids=a,b` | any | `{spotify_id: {status, job_id}}`, first 100 ids |
 
-**Auth:** session cookie required
+## Catalog
 
-**Body:**
-```json
-{ "spotify_track_id": "track_id" }
-```
+| Method & path | Who | Notes |
+|---|---|---|
+| `GET /catalog/tabs?q=&limit=&offset=` | any | `{items: [tab job], total}`: finished tabs, one per song, newest first. `tab_data` is always `null` here |
 
-**Response (job queued or already cached):**
-```json
-{
-  "job_id": "uuid",
-  "status": "pending|processing|done",
-  "track": { "spotify_id": "...", "title": "...", "artist": "..." }
-}
-```
+## Spotify
 
----
+| Method & path | Who | Notes |
+|---|---|---|
+| `GET /spotify/search?q=&limit=&offset=` | account | `{items: [track], total, limit, offset}`. Spotify gives at most 10 per page |
+| `GET /spotify/tracks/{id}` | account | One track |
+| `GET /spotify/playlists?limit=&offset=` | Spotify linked | `{items: [{id, name, track_count, image_url, shared}], total, limit, offset}`. `shared: false` means you only follow it |
+| `GET /spotify/playlists/{id}/tracks?limit=&offset=` | Spotify linked | Same shape as search. `unavailable: true` when Spotify won't share the songs of a playlist that isn't yours |
 
-### `GET /tabs/{job_id}`
-Poll a tab generation job's status.
+## Folders
 
-**Response:**
-```json
-{
-  "job_id": "uuid",
-  "status": "pending|processing|done|failed",
-  "has_guitar": true,
-  "tab_data": { ... },
-  "error": null
-}
-```
+All need an account. Up to 50 folders each.
 
-`tab_data` is `null` until status is `done`.
-`has_guitar` is `null` until guitar detection finishes.
+| Method & path | Notes |
+|---|---|
+| `GET /folders` | `[{id, name, created_at, tab_count}]` |
+| `POST /folders` `{name}` | The new folder. 409 if the name is taken, 400 at the limit |
+| `PATCH /folders/{id}` `{name}` | Rename |
+| `DELETE /folders/{id}` | 204. The tabs themselves stay |
+| `GET /folders/{id}` | `{id, name, created_at, items: [{id, item_type, added_at, track, job_id, job_status}]}` |
+| `POST /folders/{id}/items` `{spotify_track_id}` | Save a song |
+| `DELETE /folders/{id}/items?spotify_track_id=` | 204 |
+| `GET /folders/memberships` | `{spotify_track_id: [folder_id]}` for every song you saved |
 
----
+`item_type` can be sent too, but `"tab"` is its only value and the default. Songs
+that were saved as 16-bit before that feature moved to 8bitify are still in the
+database and never listed.
 
-### `GET /tabs/track/{spotify_track_id}`
-Get the cached tab for a track (if already generated).
+## Health
 
-**Response:** same as `GET /tabs/{job_id}` with `status: done`, or `404` if not generated yet.
+`GET /health` → `{"status": "ok"}`. nginx also serves it without `/api`, for
+uptime monitors.

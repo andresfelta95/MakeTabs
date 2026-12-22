@@ -25,7 +25,7 @@ export interface AuthSession {
   current: boolean;
 }
 
-/** `GET /catalog/{tabs,chiptunes}` — the public library guests can browse. */
+/** `GET /catalog/tabs` — the public library guests can browse. */
 export interface CatalogPage<T> {
   items: T[];
   total: number;
@@ -157,7 +157,7 @@ export interface TabJob {
   completed_at: string | null;
 }
 
-/** The subset of a job that library cards need — TabJob and ChiptuneJob both satisfy it. */
+/** The subset of a job that library cards need. Folder items are turned into it too. */
 export interface LibraryCardJob {
   job_id: string;
   status: TabStatus;
@@ -172,84 +172,17 @@ export interface CachedTabInfo {
 
 export type TabStatusMap = Record<string, CachedTabInfo>;
 
-// ── Chiptune types ────────────────────────────────────────────────────────────
-
-export interface ChiptuneNote {
-  pitch: number; // MIDI note number
-  beat: number;  // 0–15 (sixteenth-note slot within measure)
-  dur?: number;  // duration in beat slots (e.g. 2 = two slots)
-  /** Exact start in seconds, as heard in the recording (transcribed songs). Playback uses this over beat. */
-  t?: number;
-  /** Exact length in seconds. */
-  len?: number;
-  /** Loudness 0–1 measured from the recording. */
-  vel?: number;
-}
-
-export interface ChiptuneMeasure {
-  notes: ChiptuneNote[];
-}
-
-export interface ChiptuneSection {
-  name: string;
-  measures: ChiptuneMeasure[];
-}
-
-export interface DrumEvent {
-  measure: number;
-  beat: number;
-  type: "kick" | "snare" | "hihat";
-  /** Exact time in seconds from the drum track (transcribed songs). */
-  t?: number;
-  /** Loudness 0–1 of the hit. */
-  vel?: number;
-}
-
-export interface ChiptuneTonalTrack {
-  waveform: "square" | "triangle" | "pulse" | "sawtooth";
-  sections: ChiptuneSection[];
-}
-
-export interface ChiptuneDrumTrack {
-  waveform: "noise";
-  patterns: DrumEvent[];
-}
-
-export interface ChiptuneData {
-  bpm: number;
-  /** "transcribed" = MakeTabs' own transcription of the full recording (current);
-   *  older values only appear on retired rows, which the API never returns. */
-  source?: "transcribed" | "lacuerda" | "ml";
-  /** Self-check against the recording: share of note-time whose pitch is present
-   *  in the audio, and share of tonal moments whose main pitch class is played. */
-  accuracy?: { supported: number; coverage: number; notes: number; drum_hits?: number };
-  source_info?: SourceInfo;
-  tracks: {
-    melody: ChiptuneTonalTrack;
-    harmony?: ChiptuneTonalTrack;
-    /** Dedicated solo/lead voice (lead guitar). Absent on jobs generated before
-     *  the solo voice existed. */
-    lead?: ChiptuneTonalTrack;
-    bass: ChiptuneTonalTrack;
-    drums: ChiptuneDrumTrack;
-  };
-}
-
 // ── Folder types ──────────────────────────────────────────────────────────────
-
-export type FolderItemType = "tab" | "chiptune";
 
 export interface Folder {
   id: string;
   name: string;
   created_at: string;
   tab_count: number;
-  chiptune_count: number;
 }
 
 export interface FolderItem {
   id: string;
-  item_type: FolderItemType;
   added_at: string;
   track: Track;
   job_id: string | null;
@@ -263,16 +196,5 @@ export interface FolderDetail {
   items: FolderItem[];
 }
 
-/** spotify_track_id → ids of folders containing that song (for one format) */
+/** spotify_track_id → ids of folders containing that song */
 export type FolderMembershipMap = Record<string, string[]>;
-
-export interface ChiptuneJob {
-  job_id: string;
-  status: TabStatus;
-  current_step: string | null;
-  chiptune_data: ChiptuneData | null;
-  error: string | null;
-  track: Track | null;
-  created_at: string;
-  completed_at: string | null;
-}

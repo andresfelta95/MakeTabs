@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useAuth } from "./hooks/useAuth";
@@ -7,11 +8,10 @@ import Login from "./pages/Login";
 import EmailVerify from "./pages/EmailVerify";
 import Landing from "./pages/Landing";
 import TabsLibrary from "./pages/TabsLibrary";
-import ChiptuneLibrary from "./pages/ChiptuneLibrary";
 import TabViewer from "./pages/TabViewer";
-import ChiptuneViewer from "./pages/ChiptuneViewer";
 import Account from "./pages/Account";
 import Callback from "./pages/Callback";
+import { EIGHTBITIFY_URL } from "./lib/eightbitify";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -42,6 +42,14 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** Old 16-bit links. nginx.conf redirects full page loads; this covers in-app navigation. */
+function GoTo8bitify() {
+  useEffect(() => {
+    window.location.replace(EIGHTBITIFY_URL);
+  }, []);
+  return null;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -54,9 +62,9 @@ export default function App() {
               <Route path="/callback" element={<Callback />} />
               <Route path="/" element={<Landing />} />
               <Route path="/tabs" element={<TabsLibrary />} />
-              <Route path="/16bit" element={<ChiptuneLibrary />} />
               <Route path="/tab/:jobId" element={<TabViewer />} />
-              <Route path="/chiptune/:jobId" element={<ChiptuneViewer />} />
+              <Route path="/16bit/*" element={<GoTo8bitify />} />
+              <Route path="/chiptune/*" element={<GoTo8bitify />} />
               <Route
                 path="/account"
                 element={

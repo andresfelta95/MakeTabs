@@ -14,7 +14,7 @@ export default {
           hover: "#3E3E3E",
         },
         accent: "var(--accent)", // tube-amber (theme-aware)
-        chip: "var(--chip)", // 16-bit violet
+        chip: "var(--chip)", // violet, second colour (theme-aware)
       },
       fontFamily: {
         display: ['"Bricolage Grotesque"', '"Space Grotesk"', "sans-serif"],

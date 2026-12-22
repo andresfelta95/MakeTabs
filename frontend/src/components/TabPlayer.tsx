@@ -438,7 +438,7 @@ export default function TabPlayer({ tab, songTitle }: TabPlayerProps) {
 
         <span className="text-xs text-secondary font-mono w-10 text-right">{fmt(elapsed)}</span>
 
-        <PixelMeter value={progress} accent="accent" segments={40} className="flex-1 text-accent" />
+        <PixelMeter value={progress} segments={40} className="flex-1 text-accent" />
 
         <span className="text-xs text-secondary font-mono w-10">{fmt(total)}</span>
 

@@ -40,7 +40,7 @@ export default function BackendAudioPlayer({ jobId }: BackendAudioPlayerProps) {
     };
     const onError = () => {
       setLoading(false);
-      setAudioError("Audio del backend no disponible");
+      setAudioError("Not available for this tab.");
     };
 
     audio.addEventListener("loadedmetadata", onLoaded);
@@ -107,7 +107,7 @@ export default function BackendAudioPlayer({ jobId }: BackendAudioPlayerProps) {
       URL.revokeObjectURL(url);
     } catch (e) {
       console.error("Backend audio download failed", e);
-      setAudioError("Error descargando audio");
+      setAudioError("Couldn't download the audio.");
     } finally {
       setDownloading(false);
     }
@@ -168,7 +168,7 @@ export default function BackendAudioPlayer({ jobId }: BackendAudioPlayerProps) {
         <button
           onClick={handleDownload}
           disabled={downloading || loading || !!audioError}
-          title="Download backend audio (FluidSynth + soundfont)"
+          title="Download the full mix as WAV"
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold
                      border border-blue-400/40 text-blue-400 hover:bg-blue-400/10
                      disabled:opacity-50 disabled:cursor-wait transition-colors flex-shrink-0"
@@ -196,8 +196,8 @@ export default function BackendAudioPlayer({ jobId }: BackendAudioPlayerProps) {
         </svg>
         <p className="text-xs">
           {loading
-            ? "Loading backend audio (FluidSynth)…"
-            : "Audio sintetizado en el backend (FluidSynth + soundfont GM, todas las pistas)."}
+            ? "Loading the full mix…"
+            : "Full mix: every part, played with sampled instruments."}
         </p>
         {audioError && <span className="text-xs text-red-400 ml-2">{audioError}</span>}
       </div>

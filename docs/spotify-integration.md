@@ -1,74 +1,62 @@
-# Spotify Integration
+# Spotify integration
 
-## Creating a Spotify Developer App
+Spotify gives MakeTabs song search, song details and (if you link it) your
+playlists. It never provides audio. It is also one of the ways to sign in, see
+[accounts.md](accounts.md).
 
-1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Click **Create app**
-3. Fill in:
-   - App name: `MakeTabs`
-   - App description: `Personal guitar tab generator`
-   - Redirect URI: `http://localhost:8000/auth/callback`
-   - Select **Web API**
-4. Save and copy your **Client ID** and **Client Secret** into `backend/.env`
+## Create the Spotify app
 
-## OAuth Flow
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
+   and click **Create app**.
+2. Redirect URI: the `/callback` page of the **frontend**. It must match
+   `SPOTIFY_REDIRECT_URI` in `backend/.env` exactly (see `backend/.env.example`).
+   Production uses `https://tabs.paisbru.com/callback`.
+3. Select **Web API**, save, and copy the client ID and secret to `backend/.env`.
 
-MakeTabs uses the **Authorization Code flow** (not PKCE) because the backend handles
-the secret and proxies all Spotify API calls. Tokens are never exposed to the browser.
+While the app is in development mode, only Spotify users you add in the dashboard
+can sign in with it.
+
+## Sign-in flow
+
+Authorization Code flow. The backend keeps the secret and makes every Spotify
+call, so tokens never reach the browser.
 
 ```
-Frontend                Backend                 Spotify
-   |                       |                       |
-   |-- GET /auth/login --> |                       |
-   |                       |-- redirect ---------> |
-   |                       |                       |
-   |                       |<-- ?code=xxx ---------|
-   |                       |                       |
-   |                       |-- POST /api/token --> |
-   |                       |<-- access+refresh --- |
-   |                       |                       |
-   |                       | (store encrypted)     |
-   |<-- session cookie ---- |                      |
+Browser                     Backend                    Spotify
+   |-- GET /auth/login ------->|                          |
+   |<-- redirect to Spotify ---|                          |
+   |-- the user agrees --------------------------------->|
+   |<-- back to /callback?code=…&state=… ----------------|
+   |-- POST /auth/exchange --->|-- code for tokens ------>|
+   |<-- session cookie --------|   (tokens stored encrypted)
 ```
 
-## Required Scopes
+## Scopes
 
 | Scope | Why |
 |-------|-----|
-| `user-read-private` | Get user profile (display name, country) |
-| `user-read-email` | Identify user account |
-| `playlist-read-private` | Read user's private playlists |
-| `playlist-read-collaborative` | Read collaborative playlists |
-| `user-library-read` | Read saved/liked songs |
+| `user-read-private` | Name |
+| `user-read-email` | Contact email |
+| `playlist-read-private` | Your private playlists |
+| `playlist-read-collaborative` | Playlists you share with others |
+| `user-library-read` | Saved songs (asked for, not used yet) |
 
-No playback scopes are needed — MakeTabs uses yt-dlp for audio, not Spotify playback.
+## Tokens
 
-## Token Management
+- Access tokens last one hour. The backend renews them with the refresh token.
+- Both are encrypted at rest with AES-256-GCM (`ENCRYPTION_KEY_V2`). The old
+  `ENCRYPTION_KEY` (Fernet) is only for reading values from before that change.
+- Accounts without Spotify search with the app's own token.
 
-- Access tokens expire after **1 hour**
-- The backend automatically refreshes using the stored refresh token before each API call
-- Tokens are encrypted at rest using **Fernet** symmetric encryption
-- The encryption key is in `ENCRYPTION_KEY` in `.env` (generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
+## Endpoints used
 
-## API Endpoints Used
-
-| Endpoint | Used for |
+| Endpoint | For |
 |----------|---------|
-| `GET /v1/me` | User profile |
-| `GET /v1/me/playlists` | User's playlists |
-| `GET /v1/playlists/{id}/tracks` | Tracks in a playlist |
-| `GET /v1/search?type=track` | Search songs |
-| `GET /v1/tracks/{id}` | Single track metadata |
-| `GET /v1/audio-features/{id}` | Audio features (tempo, energy, etc.) |
+| `GET /v1/me` | Profile |
+| `GET /v1/me/playlists` | Your playlists |
+| `GET /v1/playlists/{id}/items` | Songs of a playlist. Spotify refuses this for playlists you only follow |
+| `GET /v1/search?type=track` | Song search, at most 10 per page |
+| `GET /v1/tracks/{id}` | One song |
 
-## Rate Limits
-
-Spotify enforces rate limits. When a 429 is returned, the `Retry-After` header
-indicates how many seconds to wait. The `SpotifyClient` service handles this automatically.
-
-## Notes for Going Public
-
-- Register a proper redirect URI for your production domain
-- Spotify requires app review to access certain scopes beyond 25 users (quota extension)
-- Request quota extension at: Developer Dashboard → your app → Edit → Request Extension
-- For full track playback (future feature), you'd need `streaming` scope + Spotify Premium users
+What happens when Spotify is busy, down or refuses is in
+[accounts.md](accounts.md#access-rules).

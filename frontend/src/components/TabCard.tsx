@@ -26,7 +26,7 @@ export default function TabCard({ job, topLeftAction }: TabCardProps) {
       tabIndex={job.status === "done" ? 0 : undefined}
       onKeyDown={(e) => e.key === "Enter" && handleClick()}
       aria-label={job.status === "done" ? `Open tab: ${track?.title ?? "song"}` : undefined}
-      className={`group relative overflow-hidden border border-theme bg-card
+      className={`group relative border border-theme bg-card
                   transition-colors hover:border-accent/50
                   ${job.status === "done" ? "cursor-pointer" : "cursor-default"}`}
     >
@@ -60,8 +60,6 @@ export default function TabCard({ job, topLeftAction }: TabCardProps) {
           <StatusBadge status={job.status} step={job.current_step} />
         </div>
 
-        {topLeftAction && <div className="absolute left-2 top-2">{topLeftAction}</div>}
-
         {/* Play button on hover */}
         {job.status === "done" && (
           <div className="absolute bottom-2 right-2 opacity-0 transition-opacity group-hover:opacity-100">
@@ -73,6 +71,9 @@ export default function TabCard({ job, topLeftAction }: TabCardProps) {
           </div>
         )}
       </div>
+
+      {/* Outside the cover, which would cut off the folder popup */}
+      {topLeftAction && <div className="absolute left-2 top-2">{topLeftAction}</div>}
 
       {/* Info */}
       <div className="p-3">

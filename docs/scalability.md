@@ -1,102 +1,42 @@
-# Scalability Notes
+# Scalability notes
 
-This document tracks what needs to change when MakeTabs goes from a personal local
-tool to a public multi-user application.
+What is already in place, and what is still missing before MakeTabs could serve
+many people at once.
 
----
+## In place
 
-## Database
+- PostgreSQL in production, through SQLAlchemy and Alembic.
+- Many accounts, server-side sessions, encrypted tokens and rate limits
+  ([accounts.md](accounts.md)).
+- Tabs are made in the background and the page polls for the result.
+- One stored tab per song, shared by everybody. It is made again only when the
+  algorithm version changes.
+- Each account can start 20 new jobs per hour.
+- HTTPS through Cloudflare.
 
-| Now (local) | Public |
-|-------------|--------|
-| SQLite | PostgreSQL |
-| No encryption key rotation | KMS-managed encryption keys |
-| Single DB file | Connection pooling (PgBouncer) |
+## Still missing
 
-**Migration path:** SQLAlchemy + Alembic are already in place. Switching to Postgres
-is a one-line change in `DATABASE_URL` — no ORM code changes needed.
+**A real job queue.** Jobs run inside the web process, one at a time, and die if
+it restarts. With more users: a queue (Celery or RQ with Redis) and separate
+workers, so the site and the pipeline can restart and grow on their own.
 
-Use `JSONB` instead of `JSON` for `tab_data` in Postgres for indexed queries.
+**Audio storage.** Generated audio sits in a Docker volume on one machine. Object
+storage (S3, R2) would let several workers share it.
 
----
+**Live updates.** The page asks every 2 seconds. Server-sent events or a WebSocket
+would be lighter with many open pages.
 
-## Audio Processing
+**Spotify quota.** Apps in development mode allow only a short list of Spotify
+users. Email and Google sign-in avoid that limit, but playlists need Spotify. A
+public launch needs a quota extension from the Spotify dashboard.
 
-| Now (local) | Public |
-|-------------|--------|
-| Synchronous (blocks request) | Async job queue (Celery + Redis or RQ) |
-| Files on local disk | Object storage (S3 / R2) |
-| yt-dlp (personal use) | Licensed audio source |
+**Database.** `JSONB` for `tab_data` if it ever has to be searched, and connection
+pooling when there is more than one backend process.
 
-**Queue pattern:**
-```
-POST /tabs/generate → create job row (pending) → enqueue task → return job_id
-Worker picks up task → downloads audio → processes → updates job row
-Frontend polls GET /tabs/{job_id} until status = done
-```
+## Legal points to settle before going big
 
-Consider adding WebSocket or SSE for real-time status updates instead of polling.
-
----
-
-## Auth & Security
-
-| Now (local) | Public |
-|-------------|--------|
-| Single hardcoded user | Multi-user, proper sessions |
-| Fernet encryption (simple) | KMS or Vault for token encryption |
-| No rate limiting | Per-user rate limiting (slowapi) |
-| HTTP locally | HTTPS (TLS termination at reverse proxy) |
-
----
-
-## Spotify API
-
-- **Quota extension:** By default, Spotify apps are in "Development mode" (25 users max).
-  Submit a quota extension request via the Developer Dashboard for public access.
-- **Scopes review:** Spotify reviews apps that request certain sensitive scopes.
-- **Rate limits:** With many users, implement a per-user request queue to avoid 429s.
-- **Token storage:** Refresh tokens are long-lived — treat them like passwords.
-
----
-
-## Infrastructure
-
-Suggested production stack:
-
-```
-Browser → Nginx (TLS) → FastAPI (uvicorn workers)
-                              ↓
-                         PostgreSQL
-                              ↓
-                         Redis → Celery workers (audio processing)
-                                       ↓
-                                    S3/R2 (audio files)
-```
-
-Docker Compose is already set up for local dev. For production, consider:
-- **Railway / Render** for simple deploys
-- **AWS ECS / Fly.io** for more control
-- **Supabase** as a managed Postgres option
-
----
-
-## Caching Strategy
-
-Tabs are deterministic per track — the same Spotify track ID always produces the
-same output (given the same algorithm version). This means:
-
-- Cache aggressively by `spotify_track_id`
-- Invalidate cache when `algorithm_version` changes (re-run all tabs on next request)
-- CDN-cache the tab JSON response for public endpoints
-
----
-
-## Legal / ToS Considerations
-
-- **yt-dlp:** Acceptable for personal use; not suitable for a hosted public service.
-  Need a licensed audio source for production (ACRCloud, etc.).
-- **Spotify API ToS:** Review Section 4 (Restrictions) before going public.
-  Key restriction: do not cache audio content; tab data is your own derived work.
-- **Copyright:** Generated tabs are a grey area. Many tab sites operate under
-  licensing arrangements with publishers (e.g., NMPA). Research before monetizing.
+- **yt-dlp** is fine for personal use, not for a public hosted service. That needs
+  a licensed audio source.
+- **Spotify's terms** restrict what may be stored. Read them again first.
+- **Copyright:** generated tabs are a grey area. Many tab sites have licences with
+  publishers.

@@ -18,7 +18,7 @@ function linkErrorMessage(err: unknown): { title: string; body: string } {
     return { title: "Link locked", body: "This sign-in was tried too many times. Ask for a fresh link." };
   if (errorStatus(err) === 400)
     return { title: "Link not valid", body: "This sign-in link is invalid or was already used. Ask for a fresh one." };
-  return { title: "Couldn't sign you in", body: "The rig didn't answer. Check your connection and try the link again." };
+  return { title: "Couldn't sign you in", body: "We couldn't reach MakeTabs. Check your connection and try the link again." };
 }
 
 /**

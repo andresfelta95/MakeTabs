@@ -1,56 +1,53 @@
 # MakeTabs
 
-Any song → **guitar tabs** & **16-bit chiptunes**, from Spotify.
+Guitar tabs for any song. Live at **https://tabs.paisbru.com**.
 
 ## What it does
 
-1. Connect your Spotify account
-2. Search any song (or browse your playlists)
-3. Pick a format:
-   - **🎸 Tabs** — transcribes the guitar (source separation + pitch
-     transcription) into playable tabs with synced playback
-   - **🕹️ 16-bit** — our own transcription of the recording, part by part
-     (separated vocals → melody, bass → bass, guitars/keys → harmony, drums →
-     drums), played as a chiptune on a Web Audio synth in the song's own timing —
-     see [docs/ACCURACY.md](docs/ACCURACY.md)
+1. Search a song by title or artist.
+2. MakeTabs finds the recording, separates the guitar and writes down what it
+   plays.
+3. Play along: the tab, a built-in player, and a text download.
 
-UI is themed as a **"backstage amp-rig, 16-bit"**: warm tube-amber on
-stage-black (amber = tabs, violet = 16-bit), with a pixel-art layer of 16x16
-character-grid sprites, a sequencer-roll backdrop and bitmap display type. The
-five waveform sprites are wired to the channels they are actually synthesised
-with, so the player's mute row doubles as a legend for the mix. No image
-assets — it is all generated SVG. See [docs/DESIGN.md](docs/DESIGN.md).
+Anyone can play the tabs already in the library. Asking for a new song and
+keeping folders needs an account (email code, Google or Spotify, no password).
+See [docs/accounts.md](docs/accounts.md).
 
-Before touching the pipelines or deploying, read
+The look is a "backstage amp-rig" in pixel art: warm amber on black, or on paper
+in light mode. There are no image files, it is all generated SVG. See
+[docs/DESIGN.md](docs/DESIGN.md).
+
+> The 16-bit (chiptune) versions of songs moved to their own app,
+> [8bitify](https://8bitify.paisbru.com), in 2026-12. Old `/16bit` and
+> `/chiptune/…` links redirect there.
+
+Before touching the pipeline or deploying, read
 [docs/DOS_AND_DONTS.md](docs/DOS_AND_DONTS.md).
 
 ## Stack
 
 | Layer | Technology |
 |-------|-----------|
-| Frontend | React + Vite + TypeScript + TailwindCSS |
-| Backend | Python 3.11+ + FastAPI |
-| Auth | Spotify OAuth (Authorization Code flow) |
-| Database | SQLite (local) → PostgreSQL (production) |
+| Frontend | React + Vite + TypeScript + TailwindCSS, served by nginx |
+| Backend | Python 3.11 + FastAPI |
+| Sign-in | Email code / magic link, Google, Spotify (Apple built, off) |
+| Database | PostgreSQL in production, SQLite for local work |
 | ORM | SQLAlchemy + Alembic |
 | Audio | yt-dlp + Demucs + basic-pitch |
 
-## Project Structure
+## Project structure
 
 ```
 MakeTabs/
-├── backend/       # FastAPI app
+├── backend/       # FastAPI app and the tab pipeline
 ├── frontend/      # React app
-└── docs/          # Architecture and integration docs
+└── docs/          # How it works, rules and contracts
 ```
 
-## Getting Started
+## Getting started
 
-### Prerequisites
-
-- Python 3.11+
-- Node.js 18+
-- A Spotify Developer app (see [docs/spotify-integration.md](docs/spotify-integration.md))
+You need Python 3.11, Node.js 20 or newer, and a Spotify developer app (see
+[docs/spotify-integration.md](docs/spotify-integration.md)).
 
 ### Backend
 
@@ -68,86 +65,55 @@ uvicorn app.main:app --reload
 
 ```bash
 cd frontend
-npm install
-cp .env.example .env            # set VITE_API_URL=http://localhost:8000
-npm run dev
+npm ci
+npm run dev                     # http://localhost:5173, sends /api to localhost:8000
+npm run dev:mock                # same, with a fake API: no backend needed
 ```
 
 ## Documentation
 
-- [Accuracy](docs/ACCURACY.md) — where transcription quality actually comes
-  from, measured against the production DB, and the ranked options to improve it
-- [Architecture](docs/architecture.md) — system design and data flow
-- [API Reference](docs/api.md) — backend endpoints
-- [Spotify Integration](docs/spotify-integration.md) — OAuth setup and API usage
-- [Scalability Notes](docs/scalability.md) — what changes when going public
+- [Dos and don'ts](docs/DOS_AND_DONTS.md): working rules and deployment
+- [Architecture](docs/architecture.md): how a song becomes a tab, tables, tab format
+- [API reference](docs/api.md): backend endpoints
+- [Accounts and guest mode](docs/accounts.md): sign-in, sessions, who may do what
+- [Design](docs/DESIGN.md): colours, type and pixel art
+- [Spotify integration](docs/spotify-integration.md): app setup and API usage
+- [Scalability notes](docs/scalability.md): what is still missing for many users
+- [La Cuerda permission](docs/permissions/lacuerda.md): why that source is off
 
 ## Deploy
 
-Live at **https://tabs.paisbru.com** (note: `tabs`, not `maketabs`).
-
 ```bash
-# rebuild + (re)start BOTH services
-docker compose -f /home/server_pc/docker/compose/maketabs.yml up -d --build
+docker compose -f docker/compose/maketabs.yml up -d --build
 ```
 
-- `maketabs-backend` — FastAPI on :8000, **8 GB limit + an NVIDIA GPU reservation**
-  (Demucs and basic-pitch run on the GPU). Torch / basic-pitch model caches and
-  generated audio live in named volumes so rebuilds don't re-download models.
-- `maketabs-frontend` — static nginx on :80, 128 MB / 0.25 CPU.
-- Secrets come from `/home/server_pc/docker/maketabs.env` (NOT in git).
-- cloudflared routes `tabs.paisbru.com → maketabs-frontend:80`.
+- `maketabs-backend`: FastAPI on :8000, 8 GB memory limit and an NVIDIA GPU
+  (Demucs and basic-pitch run on it). Model caches and generated audio live in
+  named volumes, so rebuilds don't download models again.
+- `maketabs-frontend`: nginx on :80, 128 MB / 0.25 CPU.
+- Secrets come from an env file outside this repo.
+- cloudflared routes `tabs.paisbru.com` to `maketabs-frontend:80`.
 
-> Frontend and backend are separate images — rebuild the one(s) you changed.
-> Editing source alone does nothing live until the image is rebuilt.
+The two images are separate. Rebuild the one you changed: editing source does
+nothing live until its image is rebuilt.
 
-## Current Status
+### Preview deployment
 
-**Both pipelines are live in production.** Counts as of 2026-08-24:
+A second copy can run next to the live site. Build the frontend with
+`VITE_TEST_VERSION=1` (shows a banner on every page) and
+`BACKEND_HOST=<its backend container>`, and give the backend its own database
+and audio volume, plus `SPOTIFY_LOGIN=false` and `ALLOWED_EMAILS`
+(see `backend/.env.example`).
 
-| Feature | State |
-|---|---|
-| Spotify OAuth + search / playlists | ✅ done |
-| Audio download (yt-dlp) | ✅ done |
-| **Tabs — ML** (Demucs `htdemucs_6s` → basic-pitch) | ✅ live |
-| Tab renderer + synced playback (React) | ✅ done |
-| **Chiptunes** (own stem-by-stem transcription, algo 3.1.0) | ✅ on branch `feat/own-transcription` |
-| Personal folders, multi-page library, filters | ✅ done |
-| Lyrics (Genius) | ✅ done |
+## Known problems
 
-**Tab success rate: 107 / 117 (91%).** All 10 failures are on the ML fallback path.
-By `error_message`:
-
-| Failure | Count | Kind |
-|---|---|---|
-| `Job interrupted by server restart` | 4 | infrastructure |
-| `Job orphaned by container restart` | 3 | infrastructure |
-| numpy `inhomogeneous shape ... (3905, 5)` | 1 | pipeline bug |
-| Demucs `htdemucs --two-stems` timed out after 900 s | 1 | pipeline bug |
-| `list indices must be integers or slices, not tuple` | 1 | pipeline bug |
-
-So **7 of 10 are just jobs killed mid-flight by a container restart**, not
-transcription quality — they'd likely succeed on a re-run. Only 3 are real bugs.
-There is no resume-on-restart: an in-flight job dies with the container. Chiptunes
-have never failed (116/116).
-
-**MakeTabs no longer uses Songsterr** (2026-12). Chiptunes are transcribed by
-MakeTabs from the recording itself; tabs use the ML path (and La Cuerda when
-enabled). Results built from Songsterr stay in the database but are never
-served: the API reports them as needing regeneration and the catalog leaves
-them out (`backend/app/services/retired.py`). Algorithm versions are tracked per
-generation (`CURRENT_ALGORITHM`) so older results regenerate on request.
-
-Production DB is **PostgreSQL** (`maketabs` on the shared `postgres` container),
-not SQLite — SQLite is the local-dev default only.
-
-### Not done yet
-
-- [ ] Multi-user — the app works, but there's exactly **1 registered user**; nothing
-      has been load-tested beyond a single account (see [docs/scalability.md](docs/scalability.md))
-- [ ] Resume or auto-requeue jobs killed by a container restart (7 of 10 failures)
-- [ ] Retry / regenerate UI for failed tabs
-- [ ] Fix the 3 real pipeline bugs listed above (numpy shape, Demucs 900 s timeout,
-      tuple indexing)
-- [ ] Chiptunes: no separate solo voice; weak melody on instrumental songs;
-      no per-instrument mixing UI
+- A job dies if the container restarts while it runs. It is marked failed at the
+  next start, and "Try again" on the tab page runs it again.
+- Of the first 117 tabs (counted 2026-08-24) 10 failed: 7 because of restarts, 3
+  because of pipeline bugs (a numpy "inhomogeneous shape" error, a Demucs
+  timeout, a "tuple indices" error). The Demucs limit was 15 minutes then and is
+  30 now; the other two were not checked again.
+- Tabs built from Songsterr (dropped in 2026-12) stay in the database but are
+  never shown. The page offers to make them again
+  (`backend/app/services/retired.py`).
+- Never load-tested with many users at once.

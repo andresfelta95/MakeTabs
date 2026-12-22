@@ -439,7 +439,7 @@ function DangerPanel() {
               This permanently removes your account, every sign-in method and device, your folders and your
               request history. It can't be undone.
             </p>
-            <p>Tabs and 16-bit tracks you requested stay in the shared library for everyone.</p>
+            <p>The tabs you asked for stay in the shared library for everyone.</p>
           </div>
           <label htmlFor="delete-confirm" className="mt-4 block text-sm font-semibold text-primary">
             Type <span className="font-mono text-red-600 dark:text-red-300">{CONFIRM_WORD}</span> to confirm
