@@ -11,3 +11,4 @@ case "$DATABASE_URL" in
 esac
 pytest -q -p no:cacheprovider -o asyncio_default_fixture_loop_scope=session tests/auth "$@"
 pytest -q -p no:cacheprovider tests/access "$@"
+pytest -q -p no:cacheprovider tests/pipeline "$@"

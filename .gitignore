@@ -41,3 +41,13 @@ backend/certs/
 
 # Accuracy-harness cache (Songsterr JSON + downloaded audio, ~300MB)
 backend/.diag_cache/
+
+# Chiptune benchmark: generated songs, cached candidates, listening renders
+backend/bench/songs/
+backend/bench/cache/
+backend/bench/listen/
+backend/bench/_*
+backend/bench/stems/
+backend/bench/cache_stems/
+backend/ext/
+backend/bench/cache_amt/

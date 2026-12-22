@@ -26,6 +26,7 @@ from app.schemas.catalog import CatalogChiptunesOut, CatalogTabsOut
 from app.schemas.chiptune import ChiptuneJobOut
 from app.schemas.tab import TabJobOut
 from app.schemas.track import TrackOut
+from app.services.retired import RETIRED_CHIPTUNE_VERSION_PREFIXES, RETIRED_TAB_SOURCES
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
@@ -36,6 +37,15 @@ def _escape_like(text: str) -> str:
 
 def _filters(model, q: str | None) -> list:
     conditions = [model.status == "done"]
+    # Results built from sources MakeTabs no longer uses are not listed
+    # (app/services/retired.py); they reappear once regenerated.
+    if model is TabGeneration:
+        conditions.append(or_(TabGeneration.source.is_(None), TabGeneration.source.not_in(RETIRED_TAB_SOURCES)))
+    elif model is ChiptuneGeneration:
+        conditions.extend(
+            ~ChiptuneGeneration.algorithm_version.startswith(prefix, autoescape=True)
+            for prefix in RETIRED_CHIPTUNE_VERSION_PREFIXES
+        )
     q = (q or "").strip()
     if q:
         pattern = f"%{_escape_like(q)}%"

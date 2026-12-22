@@ -47,6 +47,8 @@ export interface Playlist {
   name: string;
   track_count: number;
   image_url: string | null;
+  /** False for playlists you only follow: Spotify shares their songs only with their owner. */
+  shared?: boolean;
 }
 
 export interface PaginatedPlaylists {
@@ -61,6 +63,8 @@ export interface PaginatedTracks {
   total: number;
   limit?: number;
   offset?: number;
+  /** Spotify would not share this playlist's songs (it isn't yours). */
+  unavailable?: boolean;
 }
 
 export type TabStatus = "pending" | "processing" | "done" | "failed";
@@ -104,6 +108,25 @@ export interface AccompanimentTrack {
   notes: AccompanimentNote[];
 }
 
+/** Where a chord-sheet-based tab came from (La Cuerda). */
+export interface SourceInfo {
+  name: string;
+  url: string;
+  version?: number;
+  /** Semitones the sheet was moved to match the recording (capo / other key). */
+  transpose?: number;
+  confidence?: number;
+}
+
+export type ChordSheetItem =
+  | { kind: "line"; chords: string; lyric: string }
+  | { kind: "tab"; rows: string[] };
+
+export interface ChordSheetSection {
+  name: string;
+  items: ChordSheetItem[];
+}
+
 export interface TabData {
   tuning: string[];
   bpm: number;
@@ -115,6 +138,9 @@ export interface TabData {
   // v4.4: pre-computed bass/piano/drums for the oscillator player. Not shown
   // visually — purely additional sound layered into the synth playback.
   accompaniment?: AccompanimentTrack[];
+  /** The human chord sheet the tab was built from (La Cuerda). */
+  chord_sheet?: ChordSheetSection[];
+  source_info?: SourceInfo;
 }
 
 export interface TabJob {
@@ -123,6 +149,8 @@ export interface TabJob {
   current_step: string | null;
   has_guitar: boolean | null;
   tab_data: TabData | null;
+  /** "lacuerda" = La Cuerda chords timed to the recording; "ml" = auto-transcribed. */
+  source?: "lacuerda" | "ml" | null;
   error: string | null;
   track: Track | null;
   created_at: string;
@@ -150,6 +178,12 @@ export interface ChiptuneNote {
   pitch: number; // MIDI note number
   beat: number;  // 0–15 (sixteenth-note slot within measure)
   dur?: number;  // duration in beat slots (e.g. 2 = two slots)
+  /** Exact start in seconds, as heard in the recording (transcribed songs). Playback uses this over beat. */
+  t?: number;
+  /** Exact length in seconds. */
+  len?: number;
+  /** Loudness 0–1 measured from the recording. */
+  vel?: number;
 }
 
 export interface ChiptuneMeasure {
@@ -165,6 +199,10 @@ export interface DrumEvent {
   measure: number;
   beat: number;
   type: "kick" | "snare" | "hihat";
+  /** Exact time in seconds from the drum track (transcribed songs). */
+  t?: number;
+  /** Loudness 0–1 of the hit. */
+  vel?: number;
 }
 
 export interface ChiptuneTonalTrack {
@@ -179,6 +217,13 @@ export interface ChiptuneDrumTrack {
 
 export interface ChiptuneData {
   bpm: number;
+  /** "transcribed" = MakeTabs' own transcription of the full recording (current);
+   *  older values only appear on retired rows, which the API never returns. */
+  source?: "transcribed" | "lacuerda" | "ml";
+  /** Self-check against the recording: share of note-time whose pitch is present
+   *  in the audio, and share of tonal moments whose main pitch class is played. */
+  accuracy?: { supported: number; coverage: number; notes: number; drum_hits?: number };
+  source_info?: SourceInfo;
   tracks: {
     melody: ChiptuneTonalTrack;
     harmony?: ChiptuneTonalTrack;

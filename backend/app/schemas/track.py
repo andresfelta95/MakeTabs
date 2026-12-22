@@ -19,6 +19,7 @@ class PlaylistOut(BaseModel):
     name: str
     track_count: int
     image_url: str | None
+    shared: bool = True
 
 
 class PaginatedTracks(BaseModel):
@@ -26,6 +27,7 @@ class PaginatedTracks(BaseModel):
     total: int
     limit: int
     offset: int
+    unavailable: bool = False
 
 
 class PaginatedPlaylists(BaseModel):

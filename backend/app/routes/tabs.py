@@ -30,6 +30,7 @@ from app.schemas.tab import GenerateTabRequest, TabJobOut
 from app.schemas.track import TrackOut
 from app.services.audio_pipeline import process_tab_job
 from app.services.generation_limit import enforce_generation_limit
+from app.services.retired import RETIRED_MESSAGE, tab_is_retired
 from app.services.spotify_app_client import track_lookup
 
 router = APIRouter(prefix="/tabs", tags=["tabs"])
@@ -93,6 +94,7 @@ async def generate_tabs(
         or tab_gen.status == "failed"
         or body.force
         or (tab_gen.status == "done" and tab_gen.algorithm_version != CURRENT_ALGORITHM)
+        or (tab_gen.status == "done" and tab_is_retired(tab_gen.source))
     )
     if needs_reprocess:
         if not limit_checked:
@@ -187,7 +189,7 @@ async def get_tab_statuses(
         return {}
 
     result = await db.execute(
-        select(Track.spotify_id, TabGeneration.status, TabGeneration.id)
+        select(Track.spotify_id, TabGeneration.status, TabGeneration.id, TabGeneration.source)
         .join(TabGeneration, TabGeneration.track_id == Track.id)
         .where(Track.spotify_id.in_(spotify_ids))
         .order_by(TabGeneration.created_at.desc())
@@ -196,7 +198,8 @@ async def get_tab_statuses(
     statuses: dict = {}
     for row in result:
         if row.spotify_id not in statuses:
-            statuses[row.spotify_id] = {"status": row.status, "job_id": str(row.id)}
+            status = "failed" if row.status == "done" and tab_is_retired(row.source) else row.status
+            statuses[row.spotify_id] = {"status": status, "job_id": str(row.id)}
     return statuses
 
 
@@ -211,6 +214,8 @@ async def download_tab_audio(
     tab_gen = result.scalar_one_or_none()
     if not tab_gen:
         raise HTTPException(status_code=404, detail="Job not found")
+    if tab_is_retired(tab_gen.source):
+        raise HTTPException(status_code=404, detail="Audio not available — regenerate the tab to create it")
 
     audio_dir = AUDIO_DIR
     wav_path = audio_dir / f"{job_id}.wav"
@@ -261,14 +266,15 @@ def _tab_job_out(tab_gen: TabGeneration, track: Track) -> dict:
         image_url=track.image_url,
         has_guitar=track.has_guitar,
     )
+    retired = tab_gen.status == "done" and tab_is_retired(tab_gen.source)
     return TabJobOut(
         job_id=tab_gen.id,
-        status=tab_gen.status,
+        status="failed" if retired else tab_gen.status,
         current_step=tab_gen.current_step,
         has_guitar=track.has_guitar,
-        tab_data=tab_gen.tab_data,
-        source=tab_gen.source,
-        error=tab_gen.error_message,
+        tab_data=None if retired else tab_gen.tab_data,
+        source=None if retired else tab_gen.source,
+        error=RETIRED_MESSAGE if retired else tab_gen.error_message,
         track=track_out,
         created_at=tab_gen.created_at,
         completed_at=tab_gen.completed_at,

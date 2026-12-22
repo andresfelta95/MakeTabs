@@ -4,6 +4,7 @@ import Layout from "../components/Layout";
 import ChiptunePlayer from "../components/ChiptunePlayer";
 import StepRack from "../components/StepRack";
 import PixelSprite from "../components/PixelSprite";
+import SourceBadge from "../components/SourceBadge";
 import { SPRITES } from "../lib/sprites";
 import { useChiptuneJob } from "../hooks/useSpotify";
 import { generateChiptune } from "../api/spotify";
@@ -12,9 +13,9 @@ import { useSignInPrompt } from "../components/SignInPrompt";
 
 const STEPS = [
   { key: "downloading",  label: "Downloading audio" },
-  { key: "separating",   label: "Separating stems" },
+  { key: "separating",   label: "Separating instruments" },
   { key: "analyzing",    label: "Analyzing tempo" },
-  { key: "transcribing", label: "Transcribing instruments" },
+  { key: "transcribing", label: "Transcribing the recording" },
   { key: "building",     label: "Building chiptune" },
 ];
 
@@ -89,7 +90,10 @@ export default function ChiptuneViewer() {
             <h2 className="truncate text-xl font-bold text-primary">{job.track.title}</h2>
             <p className="truncate text-secondary">{job.track.artist}</p>
           </div>
-          <span className="ml-auto flex shrink-0 items-center gap-1.5 border border-chip/40 bg-chip/10 px-2 py-1 font-pixel text-[8px] text-chip">
+          <span className="ml-auto">
+            <SourceBadge source={job.chiptune_data?.source} info={job.chiptune_data?.source_info} />
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 border border-chip/40 bg-chip/10 px-2 py-1 font-pixel text-[8px] text-chip">
             <PixelSprite sprite={SPRITES.cart} className="h-3.5 w-3.5" />
             16-bit
           </span>
@@ -165,11 +169,17 @@ export default function ChiptuneViewer() {
                   .flatMap(m => m.notes).length,
                 sprite: SPRITES.waveSquare,
               },
-              {
-                label: "Drum events",
-                value: job.chiptune_data.tracks.drums.patterns.length,
-                sprite: SPRITES.waveNoise,
-              },
+              job.chiptune_data.accuracy
+                ? {
+                    label: "Notes found in the audio",
+                    value: `${Math.round(job.chiptune_data.accuracy.supported * 100)}%`,
+                    sprite: SPRITES.waveTriangle,
+                  }
+                : {
+                    label: "Drum events",
+                    value: job.chiptune_data.tracks.drums.patterns.length,
+                    sprite: SPRITES.waveNoise,
+                  },
             ].map(stat => (
               <div key={stat.label} className="relative border border-theme bg-card p-4 text-center">
                 <span

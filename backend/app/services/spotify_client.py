@@ -171,7 +171,7 @@ class SpotifyClient:
     async def get_playlists(self, limit: int = 20, offset: int = 0) -> dict:
         data = await self._get("/me/playlists", {"limit": limit, "offset": offset})
         return {
-            "items": [_map_playlist(p) for p in data["items"]],
+            "items": [_map_playlist(p, self.user.spotify_id) for p in data["items"] if p],
             "total": data["total"],
             "limit": data["limit"],
             "offset": data["offset"],
@@ -180,21 +180,31 @@ class SpotifyClient:
     async def get_playlist_tracks(
         self, playlist_id: str, limit: int = 20, offset: int = 0
     ) -> dict:
+        """A playlist's songs.
+
+        Spotify's February 2026 Web API change removed GET /playlists/{id}/tracks
+        (it answers 403) for GET /playlists/{id}/items, where each entry's song
+        is `item` (formerly `track`). Spotify only shares the songs of playlists
+        the user owns or collaborates on: for any other it answers 403/404,
+        which comes back as `unavailable` rather than an empty playlist.
+        """
         try:
             data = await self._get(
-                f"/playlists/{playlist_id}/tracks",
-                {"limit": limit, "offset": offset, "fields": "items(track),total,limit,offset"},
+                f"/playlists/{playlist_id}/items",
+                {"limit": limit, "offset": offset, "additional_types": "track"},
             )
         except httpx.HTTPStatusError as e:
-            if e.response.status_code == 403:
-                return {"items": [], "total": 0, "limit": limit, "offset": offset}
+            if e.response.status_code in (403, 404):
+                return {"items": [], "total": 0, "limit": limit, "offset": offset, "unavailable": True}
             raise
-        tracks = [
-            _map_track(item["track"])
-            for item in data["items"]
-            if item["track"] is not None  # local files have null track
-        ]
-        return {"items": tracks, "total": data["total"], "limit": limit, "offset": offset}
+        tracks = []
+        for entry in data.get("items") or []:
+            song = (entry or {}).get("item") or (entry or {}).get("track")
+            # local files have no id; podcast episodes aren't songs
+            if not song or not song.get("id") or song.get("type", "track") != "track":
+                continue
+            tracks.append(_map_track(song))
+        return {"items": tracks, "total": data.get("total", len(tracks)), "limit": limit, "offset": offset}
 
     async def search_tracks(self, query: str, limit: int = 10, offset: int = 0) -> dict:
         data = await self._get(
@@ -218,14 +228,18 @@ def map_search(data: dict) -> dict:
     }
 
 
-def _map_playlist(p: dict) -> dict:
+def _map_playlist(p: dict, me: str | None = None) -> dict:
     images = p.get("images") or []
-    tracks = p.get("tracks") or {}
+    # February 2026: the playlist's `tracks` object was renamed `items`.
+    contents = p.get("items") or p.get("tracks") or {}
+    owner = (p.get("owner") or {}).get("id")
     return {
         "id": p["id"],
         "name": p["name"],
-        "track_count": tracks.get("total", 0),
+        "track_count": contents.get("total", 0),
         "image_url": images[0]["url"] if images else None,
+        # Spotify shares the songs only of playlists you own or collaborate on.
+        "shared": bool(p.get("collaborative")) or owner is None or owner == me,
     }
 
 

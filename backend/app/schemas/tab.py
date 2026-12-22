@@ -15,7 +15,7 @@ class TabJobOut(BaseModel):
     current_step: str | None  # downloading | separating | detecting | transcribing | building
     has_guitar: bool | None
     tab_data: dict | None
-    source: str | None  # "songsterr" | "ml"
+    source: str | None  # "lacuerda" | "ml" (retired "songsterr" rows are never returned)
     error: str | None
     track: TrackOut | None
     created_at: datetime

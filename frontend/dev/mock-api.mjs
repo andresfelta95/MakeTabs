@@ -72,31 +72,42 @@ function tabData() {
 }
 
 function chiptuneData() {
+  // Shape of a transcribed song (algo 3.0.0): exact times in seconds (t, len),
+  // loudness (vel), no drums, and the self-check the backend stores.
+  const bpm = 132;
+  const slot = 60 / bpm / 4;
   const tonal = (waveform, base) => ({
     waveform,
     sections: [
       {
-        name: "A",
+        name: "Section 1",
         measures: [0, 1, 2, 3].map((m) => ({
-          notes: [0, 4, 8, 12].map((beat, k) => ({ pitch: base + ((m * 2 + k * 3) % 12), beat, dur: 3 })),
+          notes: [0, 4, 8, 12].map((beat, k) => ({
+            pitch: base + ((m * 2 + k * 3) % 12),
+            beat,
+            dur: 3,
+            t: Number(((m * 16 + beat) * slot + 0.011 * k).toFixed(4)),
+            len: Number((3 * slot * (0.8 + 0.1 * k)).toFixed(4)),
+            vel: [1, 0.7, 0.85, 0.55][k],
+          })),
         })),
       },
     ],
   });
   return {
-    bpm: 132,
+    bpm,
+    source: "transcribed",
+    accuracy: { supported: 0.9, coverage: 0.8, notes: 48, drum_hits: 32 },
     tracks: {
       melody: tonal("square", 72),
       harmony: tonal("sawtooth", 64),
       bass: tonal("triangle", 40),
       drums: {
         waveform: "noise",
-        patterns: [0, 1, 2, 3].flatMap((measure) => [
-          { measure, beat: 0, type: "kick" },
-          { measure, beat: 4, type: "snare" },
-          { measure, beat: 8, type: "kick" },
-          { measure, beat: 12, type: "snare" },
-        ]),
+        patterns: [0, 1, 2, 3].flatMap((measure) =>
+          [[0, "kick"], [4, "snare"], [8, "kick"], [12, "snare"], [0, "hihat"], [4, "hihat"], [8, "hihat"], [12, "hihat"]]
+            .map(([beat, type]) => ({ measure, beat, type, t: Number(((measure * 16 + beat) * slot).toFixed(4)), vel: 0.8 })),
+        ),
       },
     },
   };
@@ -248,6 +259,7 @@ const PLAYLISTS = [
   { id: "pl-1", name: "Practice set", track_count: 6, image_url: null },
   { id: "pl-2", name: "Road trip", track_count: 4, image_url: null },
   { id: "pl-3", name: "Chill riffs", track_count: 5, image_url: null },
+  { id: "pl-4", name: "Someone else's mix", track_count: 30, image_url: null, shared: false },
 ];
 
 // ── router ───────────────────────────────────────────────────────────────
@@ -396,6 +408,9 @@ export async function handle(req, res) {
     if (!u.has_spotify) return send(res, 403, { detail: "spotify_not_linked" });
     const pl = path.match(/^\/spotify\/playlists\/([\w-]+)\/tracks$/);
     if (pl) {
+      if (PLAYLISTS.find((p) => p.id === pl[1])?.shared === false) {
+        return send(res, 200, { items: [], total: 0, limit: 50, offset: 0, unavailable: true });
+      }
       const items = Array.from({ length: 5 }, (_, i) => track(i + 10));
       return send(res, 200, { items, total: items.length, limit: 50, offset: 0 });
     }
