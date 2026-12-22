@@ -248,7 +248,7 @@ check runs before any Spotify call.
 - 401 `auth_required` from any call → open `SignInPrompt`; 403
   `spotify_not_linked` → "Connect Spotify" prompt.
 - Security headers in `frontend/nginx.conf`: CSP, HSTS, `nosniff`,
-  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `Referrer-Policy: strict-origin`, `Permissions-Policy`,
   `frame-ancestors 'none'`.
 
 What the frontend assumes of the backend (refinements, as built):
