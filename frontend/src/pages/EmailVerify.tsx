@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import PixelSprite from "../components/PixelSprite";
-import { SPRITES } from "../lib/sprites";
-import { safeNext } from "../lib/safeNext";
+import { Heading, LinkButton, Panel } from "pixelkit";
+import Layout, { Loading } from "../components/Layout";
 import { verifyEmailToken } from "../api/auth";
 import { errorDetail, errorStatus } from "../api/client";
 import { ME_KEY } from "../hooks/useAuth";
+import { safeNext } from "../lib/safeNext";
 
 function linkErrorMessage(err: unknown): { title: string; body: string } {
   const detail = errorDetail(err);
@@ -22,8 +22,8 @@ function linkErrorMessage(err: unknown): { title: string; body: string } {
 }
 
 /**
- * `/auth/email?token=…` — the magic link from the sign-in email. POSTs the
- * token (never leaves it in a GET to the API), then goes to `next`.
+ * `/auth/email?token=…`: the link from the sign-in email. POSTs the token
+ * (never leaves it in a GET to the API), then goes to `next`.
  */
 export default function EmailVerify() {
   const [params] = useSearchParams();
@@ -52,30 +52,25 @@ export default function EmailVerify() {
   const loginAgain = next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-base px-5">
+    <Layout title="Sign in" narrow>
       {error ? (
-        <div role="alert" className="relative w-full max-w-sm border border-theme bg-elevated p-6 text-center">
-          <span aria-hidden className="absolute left-0 top-0 h-2.5 w-2.5 border-l border-t border-accent opacity-80" />
-          <span aria-hidden className="absolute bottom-0 right-0 h-2.5 w-2.5 border-b border-r border-accent opacity-80" />
-          <PixelSprite sprite={SPRITES.cassette} className="mx-auto mb-4 h-10 w-10 text-accent" />
-          <h1 className="font-pixel text-[11px] text-primary">{error.title}</h1>
-          <p className="mt-3 text-sm leading-relaxed text-secondary">{error.body}</p>
-          <Link
-            to={loginAgain}
-            className="mt-6 flex items-center justify-center border border-accent bg-accent px-4 py-3 font-pixel text-[9px] text-on-accent transition hover:brightness-110"
-          >
-            Back to sign in
-          </Link>
-          <Link to="/" className="mt-3 inline-block text-xs text-secondary hover:text-primary hover:underline">
-            Keep browsing as a guest
-          </Link>
+        <div role="alert">
+          <Heading level={1}>{error.title}</Heading>
+          <Panel className="sign-in">
+            <p>{error.body}</p>
+            <LinkButton kind="primary" wide href={loginAgain}>
+              Back to sign in
+            </LinkButton>
+          </Panel>
+          <p className="after-panel">
+            <a href="/" className="text-link">
+              Keep browsing as a guest
+            </a>
+          </p>
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-4" role="status">
-          <PixelSprite sprite={SPRITES.pick} className="h-10 w-10 text-accent pix-bob" />
-          <span className="font-pixel text-[9px] text-secondary">Signing you in…</span>
-        </div>
+        <Loading label="Signing you in" />
       )}
-    </div>
+    </Layout>
   );
 }

@@ -62,6 +62,8 @@ export function useSignedInHome({
     results,
     searchLoading,
     myTabCount: history?.length,
+    /** The newest of your tabs, as a way back in. */
+    latest: (history ?? []).slice(0, 4),
     playlists: playlistPage?.items ?? [],
     playlistsLoading,
     playlistId,

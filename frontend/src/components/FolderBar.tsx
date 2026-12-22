@@ -1,7 +1,8 @@
-import { useState } from "react";
-import PixelSprite from "./PixelSprite";
-import { SPRITES } from "../lib/sprites";
+import { useState, type FormEvent } from "react";
+import { Button, IconButton, Modal } from "pixelkit";
 import { useCreateFolder, useDeleteFolder, useFolders, useRenameFolder } from "../hooks/useFolders";
+import type { Folder } from "../types";
+import FocusField from "./FocusField";
 
 interface FolderBarProps {
   totalCount: number;
@@ -9,154 +10,162 @@ interface FolderBarProps {
   onSelect: (folderId: string | null) => void;
 }
 
-/**
- * Row of folder chips: "All", one chip per user folder (with its song count),
- * and a "+ New folder" chip that turns into an input.
- */
+/** One key per folder, with its number of songs, and the ways to make, rename and delete one. */
 export default function FolderBar({ totalCount, selectedId, onSelect }: FolderBarProps) {
   const { data: folders } = useFolders();
-  const createFolder = useCreateFolder();
-  const renameFolder = useRenameFolder();
-  const deleteFolder = useDeleteFolder();
-
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState("");
-
-  const activeChip = "border-accent bg-accent text-on-accent";
-  const idleChip =
-    "border-theme bg-card text-secondary hover:bg-card-hover hover:text-primary";
-
-  const handleCreate = async () => {
-    const name = newName.trim();
-    if (!name) return;
-    try {
-      const folder = await createFolder.mutateAsync(name);
-      setNewName("");
-      setCreating(false);
-      onSelect(folder.id);
-    } catch {
-      // duplicate name or limit reached — keep the input open
-    }
-  };
-
-  const handleRename = (folderId: string, currentName: string) => {
-    const name = window.prompt("Rename folder:", currentName)?.trim();
-    if (name && name !== currentName) {
-      renameFolder.mutate({ folderId, name });
-    }
-  };
-
-  const handleDelete = (folderId: string, name: string) => {
-    if (window.confirm(`Delete folder “${name}”? The songs themselves stay in your library.`)) {
-      deleteFolder.mutate(folderId);
-      onSelect(null);
-    }
-  };
+  const [dialog, setDialog] = useState<"new" | "rename" | "delete" | null>(null);
+  const selected = folders?.find((f) => f.id === selectedId);
+  const close = () => setDialog(null);
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Chip
-        label={`All${totalCount > 0 ? ` · ${totalCount}` : ""}`}
-        icon={<PixelSprite sprite={SPRITES.cassette} className="h-3.5 w-3.5 shrink-0" />}
-        active={selectedId === null}
-        activeClass={activeChip}
-        idleClass={idleChip}
-        onClick={() => onSelect(null)}
-      />
-
-      {folders?.map((folder) => {
-        const count = folder.tab_count;
-        const active = selectedId === folder.id;
-        return (
-          <span key={folder.id} className="inline-flex items-center">
-            <Chip
-              label={`${folder.name}${count > 0 ? ` · ${count}` : ""}`}
-              icon={<PixelSprite sprite={SPRITES.folder} className="h-3.5 w-3.5 shrink-0" />}
-              active={active}
-              activeClass={activeChip}
-              idleClass={idleChip}
-              onClick={() => onSelect(folder.id)}
-            />
-            {active && (
-              <span className="ml-1 inline-flex gap-0.5">
-                <IconButton label="Rename folder" onClick={() => handleRename(folder.id, folder.name)}>
-                  ✏️
-                </IconButton>
-                <IconButton label="Delete folder" onClick={() => handleDelete(folder.id, folder.name)}>
-                  🗑️
-                </IconButton>
-              </span>
-            )}
-          </span>
-        );
-      })}
-
-      {creating ? (
-        <span className="inline-flex items-center gap-1">
-          <input
-            autoFocus
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleCreate();
-              if (e.key === "Escape") { setCreating(false); setNewName(""); }
-            }}
-            placeholder="Folder name…"
-            className="w-32 border border-theme bg-card px-3 py-1.5 text-sm text-primary placeholder:text-secondary focus:border-accent/60 focus:outline-none"
-          />
-          <button
-            onClick={handleCreate}
-            disabled={!newName.trim() || createFolder.isPending}
-            className={`border px-3 py-1.5 font-pixel text-[8px] disabled:opacity-40 ${activeChip}`}
-          >
-            Create
-          </button>
+    <div className="folder-bar" role="group" aria-label="Folders">
+      <Button size="sm" icon="library" aria-pressed={selectedId === null} onClick={() => onSelect(null)}>
+        {totalCount > 0 ? `All ${totalCount}` : "All"}
+      </Button>
+      {folders?.map((folder) => (
+        <Button
+          key={folder.id}
+          size="sm"
+          icon="folder"
+          aria-pressed={folder.id === selectedId}
+          onClick={() => onSelect(folder.id)}
+        >
+          {folder.tab_count > 0 ? `${folder.name} ${folder.tab_count}` : folder.name}
+        </Button>
+      ))}
+      <Button size="sm" kind="ghost" icon="plus" onClick={() => setDialog("new")}>
+        New folder
+      </Button>
+      {selected && (
+        <span className="folder-keys">
+          <IconButton size="sm" icon="pencil" label={`Rename ${selected.name}`} onClick={() => setDialog("rename")} />
+          <IconButton size="sm" icon="trash" label={`Delete ${selected.name}`} onClick={() => setDialog("delete")} />
         </span>
-      ) : (
-        <Chip
-          label="+ New folder"
-          active={false}
-          activeClass={activeChip}
-          idleClass={`${idleChip} border-dashed`}
-          onClick={() => setCreating(true)}
-        />
+      )}
+
+      {dialog === "new" && <NewFolder onClose={close} onCreated={onSelect} />}
+      {dialog === "rename" && selected && <RenameFolder folder={selected} onClose={close} />}
+      {dialog === "delete" && selected && (
+        <DeleteFolder folder={selected} onClose={close} onDeleted={() => onSelect(null)} />
       )}
     </div>
   );
 }
 
-function Chip({
-  label, active, onClick, activeClass, idleClass, icon,
-}: {
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  activeClass: string;
-  idleClass: string;
-  icon?: React.ReactNode;
-}) {
+const TAKEN = "That didn't work. Is there already a folder with this name?";
+
+function NewFolder({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+  const create = useCreateFolder();
   return (
-    <button
-      onClick={onClick}
-      className={`flex items-center gap-1.5 border px-2.5 py-1.5 font-pixel text-[8px] transition-colors ${
-        active ? activeClass : idleClass
-      }`}
-    >
-      {icon}
-      {label}
-    </button>
+    <NameDialog
+      title="New folder"
+      action="Create"
+      start=""
+      busy={create.isPending}
+      error={create.isError ? TAKEN : undefined}
+      onClose={onClose}
+      onName={(name) =>
+        create.mutate(name, {
+          onSuccess: (folder) => {
+            onCreated(folder.id);
+            onClose();
+          },
+        })
+      }
+    />
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function RenameFolder({ folder, onClose }: { folder: Folder; onClose: () => void }) {
+  const rename = useRenameFolder();
   return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      title={label}
-      className="rounded-full p-1 text-xs transition-colors hover:bg-card-hover"
+    <NameDialog
+      title="Rename the folder"
+      action="Rename"
+      start={folder.name}
+      busy={rename.isPending}
+      error={rename.isError ? TAKEN : undefined}
+      onClose={onClose}
+      onName={(name) =>
+        name === folder.name ? onClose() : rename.mutate({ folderId: folder.id, name }, { onSuccess: onClose })
+      }
+    />
+  );
+}
+
+function DeleteFolder({ folder, onClose, onDeleted }: { folder: Folder; onClose: () => void; onDeleted: () => void }) {
+  const remove = useDeleteFolder();
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Delete this folder?"
+      actions={
+        <>
+          <Button onClick={onClose}>Keep it</Button>
+          <Button
+            kind="danger"
+            icon="trash"
+            busy={remove.isPending}
+            onClick={() =>
+              remove.mutate(folder.id, {
+                onSuccess: () => {
+                  onDeleted();
+                  onClose();
+                },
+              })
+            }
+          >
+            Delete
+          </Button>
+        </>
+      }
     >
-      {children}
-    </button>
+      <p>
+        “{folder.name}” goes away. The songs in it stay in your tabs.
+      </p>
+      {remove.isError && (
+        <p role="alert" className="error-text">
+          Couldn't delete it. Try again.
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+interface NameDialogProps {
+  title: string;
+  action: string;
+  start: string;
+  busy: boolean;
+  error?: string;
+  onClose: () => void;
+  onName: (name: string) => void;
+}
+
+function NameDialog({ title, action, start, busy, error, onClose, onName }: NameDialogProps) {
+  const [name, setName] = useState(start);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (name.trim() && !busy) onName(name.trim());
+  };
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={title}
+      actions={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button kind="primary" type="submit" form="folder-name" busy={busy} disabled={!name.trim()}>
+            {action}
+          </Button>
+        </>
+      }
+    >
+      <form id="folder-name" onSubmit={submit}>
+        <FocusField label="Name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} error={error} />
+      </form>
+    </Modal>
   );
 }

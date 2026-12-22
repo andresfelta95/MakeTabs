@@ -57,17 +57,20 @@ backend/app/
 frontend/src/
 ├── App.tsx        # routes
 ├── pages/         # Landing, TabsLibrary, TabViewer, Login, EmailVerify, Callback, Account
-├── components/    # Layout, players, cards, dialogs, pixel-art parts
+├── components/    # Layout, the tab and its players, rows, dialogs
 ├── hooks/         # data and page logic, no markup
 ├── api/           # axios client and calls
-├── lib/           # small helpers, sprites, tab as text
-├── context/       # light / dark theme
+├── lib/           # tab to bars and sounds (timeline), player, tab as text, helpers
+├── context/       # colours and animations, remembered
+├── app.css        # layout; the look comes from pixelkit (vendor/)
 └── types/         # shared types
 ```
 
 Page logic lives in hooks so that the markup can change without it:
 `useSignedInHome` (Landing), `useMyTabs` and `useCatalogPages` (TabsLibrary),
-`useEmailLogin` (Login). `lib/tabText.ts` turns a tab into text.
+`useEmailLogin` (Login). `lib/tabText.ts` turns a tab into text; `lib/timeline.ts`
+turns it into bars and sounds with times, which the player, the sheet and the
+guitarist all follow.
 
 ## Tables
 

@@ -20,6 +20,8 @@ export default defineConfig(async () => {
 
   return {
     plugins,
+    // pixelkit's pictures and fonts stay files: the CSP has no `data:`.
+    build: { assetsInlineLimit: 0 },
     server: {
       port: Number(process.env.PORT) || 5173,
       https:

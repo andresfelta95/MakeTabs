@@ -22,7 +22,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["dev/**/*.mjs", "*.config.js"],
+    files: ["dev/**/*.mjs", "test/**/*.mjs", "*.config.js"],
     extends: [js.configs.recommended],
     languageOptions: { globals: globals.node },
   }

@@ -39,11 +39,11 @@ export function useMemberships(enabled = true) {
 
 function useInvalidateFolders() {
   const queryClient = useQueryClient();
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ["folders"] });
-    queryClient.invalidateQueries({ queryKey: ["folder"] });
-    queryClient.invalidateQueries({ queryKey: ["folder-memberships"] });
-  };
+  // Awaited by the mutations: they stay pending until the page shows the new state.
+  return () =>
+    Promise.all(
+      ["folders", "folder", "folder-memberships"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
+    );
 }
 
 export function useCreateFolder() {

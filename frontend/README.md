@@ -1,12 +1,14 @@
 # MakeTabs frontend
 
-React 18, TypeScript, Vite, TailwindCSS, TanStack Query, React Router, Axios.
+React 18, TypeScript, Vite, TanStack Query, React Router, Axios, and pixelkit for
+the look (`vendor/`).
 
 ```bash
 npm ci
 npm run dev        # http://localhost:5173, sends /api to a backend on :8000
 npm run dev:mock   # same, with the fake API in dev/mock-api.mjs (no backend)
 npm run lint
+npm test           # needs Node 22.18 or newer
 npm run build
 ```
 
@@ -31,7 +33,11 @@ at the top of `dev/mock-api.mjs`.
 - Every call goes through `api/client.ts` (base URL `/api`).
 - `useTabJob` polls a job every 2 seconds until it is done or failed.
 - Page logic lives in `hooks/`, markup in `pages/` and `components/`.
-- Colours, type and sprites: [../docs/DESIGN.md](../docs/DESIGN.md).
+- `lib/timeline.ts` turns a tab into bars and sounds with times; `lib/songPlayer.ts`
+  plays it, and the sheet and the guitarist follow the player.
+- Links are plain `<a href>`; `AppLinks` turns the ones inside the app into page
+  changes without a reload.
+- The look and its rules: [../docs/DESIGN.md](../docs/DESIGN.md).
 
 ## Build arguments (Dockerfile)
 

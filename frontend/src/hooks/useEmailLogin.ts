@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { CODE_LENGTH, type CodeInputHandle } from "../components/CodeInput";
 import { startEmailLogin, verifyEmailCode } from "../api/auth";
 import { errorDetail, errorStatus } from "../api/client";
 import { ME_KEY } from "./useAuth";
@@ -32,7 +31,6 @@ function startErrorMessage(err: unknown): string {
 }
 
 const RESEND_COOLDOWN = 30; // seconds
-const EMPTY: string[] = Array<string>(CODE_LENGTH).fill("");
 
 /** Email sign-in, both steps: ask for a code, then type it in. Goes to `next` when done. */
 export function useEmailLogin(next: string) {
@@ -44,13 +42,12 @@ export function useEmailLogin(next: string) {
   const [sending, setSending] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
-  const [digits, setDigits] = useState<string[]>(EMPTY);
+  const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const lastTried = useRef<string | null>(null);
-  const codeRef = useRef<CodeInputHandle>(null);
+  const codeBox = useRef<HTMLDivElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
 
   // Resend cooldown ticker.
@@ -60,9 +57,7 @@ export function useEmailLogin(next: string) {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  useEffect(() => {
-    if (step === "code") codeRef.current?.focus(0);
-  }, [step]);
+  const focusCode = () => setTimeout(() => codeBox.current?.querySelector("input")?.focus(), 0);
 
   const sendCode = async (isResend: boolean) => {
     setSending(true);
@@ -73,11 +68,10 @@ export function useEmailLogin(next: string) {
       setStep("code");
       setCooldown(RESEND_COOLDOWN);
       if (isResend) {
-        setDigits(EMPTY);
+        setCode("");
         setCodeError(null);
-        lastTried.current = null;
         setNotice("New code sent. Older codes no longer work.");
-        codeRef.current?.focus(0);
+        focusCode();
       }
     } catch (err) {
       const msg = startErrorMessage(err);
@@ -98,30 +92,27 @@ export function useEmailLogin(next: string) {
     void sendCode(false);
   };
 
-  const changeDigits = (d: string[]) => {
-    setDigits(d);
+  const changeCode = (typed: string) => {
+    setCode(typed);
     if (codeError) setCodeError(null);
   };
 
   /** Back to the first step, keeping the address so it can be corrected. */
   const changeEmail = () => {
     setStep("choose");
-    setDigits(EMPTY);
+    setCode("");
     setCodeError(null);
     setNotice(null);
-    lastTried.current = null;
     setTimeout(() => emailRef.current?.focus(), 0);
   };
 
-  // Auto-submit once all six boxes are filled (once per distinct code).
-  useEffect(() => {
-    const code = digits.join("");
-    if (step !== "code" || code.length !== CODE_LENGTH || verifying || lastTried.current === code) return;
-    lastTried.current = code;
+  /** Runs by itself once all six digits are in. */
+  const verify = (typed: string) => {
+    if (verifying) return;
     setVerifying(true);
     setCodeError(null);
     setNotice(null);
-    verifyEmailCode(email.trim(), code)
+    verifyEmailCode(email.trim(), typed)
       .then((me: User) => {
         // Drop anything cached while a guest; keep the fresh identity.
         queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
@@ -130,14 +121,11 @@ export function useEmailLogin(next: string) {
       })
       .catch((err: unknown) => {
         setCodeError(verifyErrorMessage(err));
-        setDigits(EMPTY);
-        lastTried.current = null;
-        setTimeout(() => codeRef.current?.focus(0), 0);
+        setCode("");
+        focusCode();
       })
       .finally(() => setVerifying(false));
-    // Runs per code attempt; email/next/navigate don't change mid-attempt.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [digits, step]);
+  };
 
   return {
     step,
@@ -147,9 +135,10 @@ export function useEmailLogin(next: string) {
     submitEmail,
     sending,
     startError,
-    digits,
-    changeDigits,
-    codeRef,
+    code,
+    changeCode,
+    verify,
+    codeBox,
     verifying,
     codeError,
     notice,
