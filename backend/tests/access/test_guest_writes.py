@@ -4,26 +4,24 @@ import pytest
 
 from app.routes import tabs as tab_routes
 
-from .helpers import login, make_chip, make_folder, make_tab, make_track, make_user, row_counts
+from .helpers import login, make_folder, make_tab, make_track, make_user, row_counts
 
 pytestmark = pytest.mark.asyncio
 
 
-@pytest.mark.parametrize("path", ["/tabs/generate", "/chiptune/generate"])
 @pytest.mark.parametrize("track_state", ["unknown", "known_failed", "known_done"])
 @pytest.mark.parametrize("force", [False, True])
-async def test_guest_cannot_generate(path, track_state, force, client, db, pipeline, spotify):
+async def test_guest_cannot_generate(track_state, force, client, db, pipeline, spotify):
     spotify_id = "never-seen"
     if track_state != "unknown":
         track = await make_track(db, spotify_id="seen")
         status = "failed" if track_state == "known_failed" else "done"
         await make_tab(db, track, status=status)
-        await make_chip(db, track, status=status)
         spotify_id = "seen"
     before = await row_counts(db)
     login(client, None)
 
-    response = await client.post(path, json={"spotify_track_id": spotify_id, "force": force})
+    response = await client.post("/tabs/generate", json={"spotify_track_id": spotify_id, "force": force})
 
     assert response.status_code == 401
     assert response.json() == {"detail": "auth_required"}
@@ -58,14 +56,13 @@ async def test_guest_browsing_writes_nothing(client, db, pipeline, spotify, tmp_
     monkeypatch.setattr(tab_routes, "AUDIO_DIR", tmp_path)
     track = await make_track(db, spotify_id="seen")
     tab = await make_tab(db, track)
-    chip = await make_chip(db, track)
     (tmp_path / f"{tab.id}.wav").write_bytes(b"RIFF")
     before = await row_counts(db)
     login(client, None)
 
     for path in [
-        "/catalog/tabs", "/catalog/chiptunes", f"/tabs/{tab.id}", f"/tabs/{tab.id}/audio",
-        f"/chiptune/{chip.id}", "/tabs/statuses?ids=seen",
+        "/catalog/tabs", f"/tabs/{tab.id}", f"/tabs/{tab.id}/audio",
+        "/tabs/statuses?ids=seen",
     ]:
         assert (await client.get(path)).status_code == 200, path
 
@@ -80,9 +77,7 @@ async def test_account_generate_schedules_exactly_one_job(client, db, pipeline, 
     login(client, user)
 
     tab = await client.post("/tabs/generate", json={"spotify_track_id": "fresh"})
-    chip = await client.post("/chiptune/generate", json={"spotify_track_id": "fresh"})
 
-    assert tab.status_code == 200 and chip.status_code == 200
-    assert pipeline == [("tab", tab.json()["job_id"]), ("chiptune", chip.json()["job_id"])]
-    # The track was looked up once (tabs), then reused from the cache (chiptune).
+    assert tab.status_code == 200
+    assert pipeline == [("tab", tab.json()["job_id"])]
     assert spotify.routes["track"].call_count == 1

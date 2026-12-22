@@ -2,15 +2,13 @@
 Public catalog — what guests can browse and play (docs/accounts.md, "Access rules").
 Owner: backend-access.
 
-GET /catalog/tabs       — finished tabs, newest first
-GET /catalog/chiptunes  — finished chiptunes, newest first
+GET /catalog/tabs  — finished tabs, newest first
 
-Both list only `status == "done"` generations, one per track (that track's
+Lists only `status == "done"` generations, one per track (that track's
 latest done generation), newest first, optionally filtered by `q` against
 the track title or artist (case-insensitive substring). Each call runs two
-queries: the page (track eagerly joined) and the count. The heavy
-`tab_data` / `chiptune_data` columns are never loaded — items carry null
-there; the detail endpoints return them.
+queries: the page (track eagerly joined) and the count. The heavy `tab_data`
+column is never loaded — items carry null there; the detail endpoint returns it.
 """
 
 from fastapi import APIRouter, Depends, Query
@@ -19,14 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.database import get_db
-from app.models.chiptune import ChiptuneGeneration
 from app.models.tab import TabGeneration
 from app.models.track import Track
-from app.schemas.catalog import CatalogChiptunesOut, CatalogTabsOut
-from app.schemas.chiptune import ChiptuneJobOut
+from app.schemas.catalog import CatalogTabsOut
 from app.schemas.tab import TabJobOut
 from app.schemas.track import TrackOut
-from app.services.retired import RETIRED_CHIPTUNE_VERSION_PREFIXES, RETIRED_TAB_SOURCES
+from app.services.retired import RETIRED_TAB_SOURCES
 
 router = APIRouter(prefix="/catalog", tags=["catalog"])
 
@@ -35,17 +31,13 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _filters(model, q: str | None) -> list:
-    conditions = [model.status == "done"]
-    # Results built from sources MakeTabs no longer uses are not listed
-    # (app/services/retired.py); they reappear once regenerated.
-    if model is TabGeneration:
-        conditions.append(or_(TabGeneration.source.is_(None), TabGeneration.source.not_in(RETIRED_TAB_SOURCES)))
-    elif model is ChiptuneGeneration:
-        conditions.extend(
-            ~ChiptuneGeneration.algorithm_version.startswith(prefix, autoescape=True)
-            for prefix in RETIRED_CHIPTUNE_VERSION_PREFIXES
-        )
+def _filters(q: str | None) -> list:
+    conditions = [
+        TabGeneration.status == "done",
+        # Results built from sources MakeTabs no longer uses are not listed
+        # (app/services/retired.py); they reappear once regenerated.
+        or_(TabGeneration.source.is_(None), TabGeneration.source.not_in(RETIRED_TAB_SOURCES)),
+    ]
     q = (q or "").strip()
     if q:
         pattern = f"%{_escape_like(q)}%"
@@ -58,36 +50,39 @@ def _filters(model, q: str | None) -> list:
     return conditions
 
 
-async def _page(db: AsyncSession, model, heavy_column, q: str | None, limit: int, offset: int):
-    """(generations for this page, total distinct tracks) for a generation model."""
-    conditions = _filters(model, q)
+async def _page(db: AsyncSession, q: str | None, limit: int, offset: int):
+    """(generations for this page, total distinct tracks)."""
+    conditions = _filters(q)
 
     # Latest done generation per track.
     ranked = (
         select(
-            model.id.label("id"),
+            TabGeneration.id.label("id"),
             func.row_number()
-            .over(partition_by=model.track_id, order_by=(model.created_at.desc(), model.id.desc()))
+            .over(
+                partition_by=TabGeneration.track_id,
+                order_by=(TabGeneration.created_at.desc(), TabGeneration.id.desc()),
+            )
             .label("rn"),
         )
-        .join(Track, Track.id == model.track_id)
+        .join(Track, Track.id == TabGeneration.track_id)
         .where(*conditions)
         .subquery()
     )
-    newest = func.coalesce(model.completed_at, model.created_at)
+    newest = func.coalesce(TabGeneration.completed_at, TabGeneration.created_at)
     page_query = (
-        select(model)
-        .join(ranked, ranked.c.id == model.id)
+        select(TabGeneration)
+        .join(ranked, ranked.c.id == TabGeneration.id)
         .where(ranked.c.rn == 1)
-        # model.track is lazy="joined", so the track comes in the same query.
-        .options(defer(heavy_column, raiseload=True))
-        .order_by(newest.desc(), model.id.desc())
+        # TabGeneration.track is lazy="joined", so the track comes in the same query.
+        .options(defer(TabGeneration.tab_data, raiseload=True))
+        .order_by(newest.desc(), TabGeneration.id.desc())
         .limit(limit)
         .offset(offset)
     )
     count_query = (
-        select(func.count(func.distinct(model.track_id)))
-        .join(Track, Track.id == model.track_id)
+        select(func.count(func.distinct(TabGeneration.track_id)))
+        .join(Track, Track.id == TabGeneration.track_id)
         .where(*conditions)
     )
 
@@ -107,7 +102,7 @@ async def catalog_tabs(
     offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
 ):
-    generations, total = await _page(db, TabGeneration, TabGeneration.tab_data, q, limit, offset)
+    generations, total = await _page(db, q, limit, offset)
     items = [
         TabJobOut(
             job_id=gen.id,
@@ -124,29 +119,3 @@ async def catalog_tabs(
         for gen in generations
     ]
     return CatalogTabsOut(items=items, total=total)
-
-
-@router.get("/chiptunes", response_model=CatalogChiptunesOut)
-async def catalog_chiptunes(
-    q: str | None = Query(None, max_length=100),
-    limit: int = Query(30, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    db: AsyncSession = Depends(get_db),
-):
-    generations, total = await _page(
-        db, ChiptuneGeneration, ChiptuneGeneration.chiptune_data, q, limit, offset
-    )
-    items = [
-        ChiptuneJobOut(
-            job_id=gen.id,
-            status=gen.status,
-            current_step=gen.current_step,
-            chiptune_data=None,
-            error=None,
-            track=_track_out(gen.track),
-            created_at=gen.created_at,
-            completed_at=gen.completed_at,
-        )
-        for gen in generations
-    ]
-    return CatalogChiptunesOut(items=items, total=total)

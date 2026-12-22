@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config import settings
 from app.models.tab import TabGeneration
 from app.models.track import Track
+from app.services.gpu_lock import gpu_lock
 from app.services.tab_audio_renderer import render_midi_to_wav
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,11 @@ def _assign_positions(pitches: list[int]) -> list[tuple[int, int]]:
 
 # ── Step 1: download audio ────────────────────────────────────────────────────
 
+# Seconds to wait before each new attempt. YouTube sometimes answers 403 and
+# accepts the same download moments later.
+_DOWNLOAD_RETRY_WAITS = (2, 5, 10)
+
+
 def _download_audio(work_dir: str, title: str, artist: str) -> str:
     """Use yt-dlp to search YouTube and download audio as WAV."""
     import yt_dlp
@@ -148,13 +155,25 @@ def _download_audio(work_dir: str, title: str, artist: str) -> str:
         "extractor_args": {"youtube": {"skip": ["dash", "hls"]}},
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([query])
-
     wav = Path(work_dir) / "audio.wav"
-    if not wav.exists():
-        raise FileNotFoundError("yt-dlp did not produce audio.wav")
-    return str(wav)
+    attempts = len(_DOWNLOAD_RETRY_WAITS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            # A new YoutubeDL each time, so the retry gets fresh download links.
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([query])
+            if not wav.exists():
+                raise FileNotFoundError("yt-dlp did not produce audio.wav")
+            return str(wav)
+        except (yt_dlp.utils.DownloadError, FileNotFoundError) as exc:
+            logger.warning("Audio download failed (attempt %d of %d): %s", attempt, attempts, exc)
+            for partial in Path(work_dir).glob("audio.*"):
+                partial.unlink()
+            if attempt == attempts:
+                raise RuntimeError(
+                    "Couldn't download this song from YouTube. Please try again in a few minutes."
+                ) from exc
+            time.sleep(_DOWNLOAD_RETRY_WAITS[attempt - 1])
 
 
 # ── Step 2: source separation (Demucs) ───────────────────────────────────────
@@ -173,7 +192,8 @@ def _separate_guitar(work_dir: str, audio_path: str) -> str:
         audio_path,
     ]
 
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+    # Demucs's progress bar is not ASCII, and the process locale can be.
+    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=1800)
     if result.returncode != 0:
         raise RuntimeError(f"Demucs failed:\n{result.stderr[-1000:]}")
 
@@ -443,7 +463,8 @@ def _run_pipeline_sync(
             logger.info("Audio downloaded: %s", audio)
 
             on_step("separating")
-            guitar = _separate_guitar(work_dir, audio)
+            with gpu_lock():
+                guitar = _separate_guitar(work_dir, audio)
             logger.info("Guitar separated: %s", guitar)
 
             on_step("detecting")
@@ -457,7 +478,8 @@ def _run_pipeline_sync(
             bpm = grid.bpm
 
             on_step("transcribing")
-            note_events = _transcribe(guitar)
+            with gpu_lock():
+                note_events = _transcribe(guitar)
             logger.info("Transcribed. BPM=%.1f, notes=%d", bpm, len(note_events))
 
             on_step("building")

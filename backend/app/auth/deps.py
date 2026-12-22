@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.sessions import load_session
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
 
@@ -31,6 +32,8 @@ async def get_optional_user(
             return None
         result = await db.execute(select(User).where(User.id == sess.user_id))
         user = result.scalar_one_or_none()
+        if user is not None and not settings.email_allowed(user.email_normalized):
+            return None
         if user is not None:
             request.state.auth_session = sess
         return user

@@ -13,7 +13,6 @@ from .helpers import (
     USER_ACCESS,
     bearer_tokens,
     login,
-    make_chip,
     make_folder,
     make_tab,
     make_track,
@@ -30,15 +29,11 @@ SPOTIFY = (401, 403, 200)
 # name → (method, url template, kwargs, expected statuses for ROLES)
 ENDPOINTS = {
     "catalog_tabs": ("GET", "/catalog/tabs", {}, ANY),
-    "catalog_chiptunes": ("GET", "/catalog/chiptunes", {}, ANY),
     "tab_detail": ("GET", "/tabs/{tab_id}", {}, ANY),
     "tab_audio": ("GET", "/tabs/{tab_id}/audio", {}, ANY),
-    "chiptune_detail": ("GET", "/chiptune/{chip_id}", {}, ANY),
     "tab_statuses": ("GET", "/tabs/statuses", {"params": {"ids": "{sid}"}}, ANY),
     "tab_generate": ("POST", "/tabs/generate", {"json": {"spotify_track_id": "brandnew"}}, ACCOUNT),
-    "chiptune_generate": ("POST", "/chiptune/generate", {"json": {"spotify_track_id": "brandnew"}}, ACCOUNT),
     "tab_history": ("GET", "/tabs/history", {}, ACCOUNT),
-    "chiptune_history": ("GET", "/chiptune/history", {}, ACCOUNT),
     "tab_by_track": ("GET", "/tabs/track/{sid}", {}, ACCOUNT),
     "folders_list": ("GET", "/folders", {}, ACCOUNT),
     "folders_create": ("POST", "/folders", {"json": {"name": "New one"}}, ACCOUNT),
@@ -87,13 +82,12 @@ async def test_access_rule(name, role, expected, client, db, pipeline, spotify, 
     owner = user or await make_user(db, "account")
     track = await make_track(db, "Known Song", "Known Band")
     tab = await make_tab(db, track)
-    chip = await make_chip(db, track)
     folder = await make_folder(db, owner)
     (audio_dir / f"{tab.id}.wav").write_bytes(b"RIFF....WAVE")
     login(client, user)
 
     method, url, kwargs, _ = ENDPOINTS[name]
-    ids = {"tab_id": tab.id, "chip_id": chip.id, "sid": track.spotify_id, "fid": folder.id}
+    ids = {"tab_id": tab.id, "sid": track.spotify_id, "fid": folder.id}
     response = await client.request(method, _fill(url, ids), **_fill(kwargs, ids))
 
     assert response.status_code == expected, response.text
@@ -134,14 +128,11 @@ async def test_search_response_shape(client, db, spotify):
 async def test_public_job_detail_includes_heavy_data(client, db):
     track = await make_track(db)
     tab = await make_tab(db, track)
-    chip = await make_chip(db, track)
     login(client, None)
 
     tab_body = (await client.get(f"/tabs/{tab.id}")).json()
-    chip_body = (await client.get(f"/chiptune/{chip.id}")).json()
 
     assert tab_body["tab_data"] == {"heavy": True}
-    assert chip_body["chiptune_data"] == {"heavy": True}
 
 
 async def test_guest_statuses(client, db):
@@ -158,7 +149,6 @@ async def test_missing_job_is_404_for_guests(client):
     login(client, None)
     assert (await client.get("/tabs/nope")).status_code == 404
     assert (await client.get("/tabs/nope/audio")).status_code == 404
-    assert (await client.get("/chiptune/nope")).status_code == 404
 
 
 async def test_playlist_routes_declare_require_spotify_user():

@@ -6,8 +6,6 @@ from app.services.generation_limit import GENERATION_LIMIT_PER_HOUR, jobs_starte
 
 from .helpers import (
     login,
-    make_chip,
-    make_chip_request,
     make_tab,
     make_tab_request,
     make_track,
@@ -17,29 +15,24 @@ from .helpers import (
 
 pytestmark = pytest.mark.asyncio
 
-GENERATE = ["/tabs/generate", "/chiptune/generate"]
+GENERATE = "/tabs/generate"
 
 
 async def started_jobs(db, user, count, age_minutes=5):
-    """`count` request rows that each started their own generation, tabs and chiptunes mixed."""
+    """`count` request rows that each started their own generation."""
     for i in range(count):
         track = await make_track(db, f"Started {i}")
-        if i % 2:
-            gen = await make_chip(db, track, age_minutes=age_minutes)
-            await make_chip_request(db, user, gen, age_minutes=age_minutes)
-        else:
-            gen = await make_tab(db, track, age_minutes=age_minutes)
-            await make_tab_request(db, user, gen, age_minutes=age_minutes)
+        gen = await make_tab(db, track, age_minutes=age_minutes)
+        await make_tab_request(db, user, gen, age_minutes=age_minutes)
 
 
-@pytest.mark.parametrize("path", GENERATE)
-async def test_limit_blocks_new_jobs(path, client, db, pipeline, spotify):
+async def test_limit_blocks_new_jobs(client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR)
     before = await row_counts(db)
     login(client, user)
 
-    response = await client.post(path, json={"spotify_track_id": "one-too-many"})
+    response = await client.post(GENERATE, json={"spotify_track_id": "one-too-many"})
 
     assert response.status_code == 429
     assert response.json() == {"detail": "generation_rate_limited"}
@@ -48,47 +41,44 @@ async def test_limit_blocks_new_jobs(path, client, db, pipeline, spotify):
     assert await row_counts(db) == before
 
 
-@pytest.mark.parametrize("path", GENERATE)
-async def test_below_limit_is_allowed(path, client, db, pipeline, spotify):
+async def test_below_limit_is_allowed(client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR - 1)
     login(client, user)
 
-    response = await client.post(path, json={"spotify_track_id": "last-one"})
+    response = await client.post(GENERATE, json={"spotify_track_id": "last-one"})
 
     assert response.status_code == 200
     assert len(pipeline) == 1
 
 
-@pytest.mark.parametrize("path, make", [("/tabs/generate", make_tab), ("/chiptune/generate", make_chip)])
-async def test_cached_results_are_free_even_at_the_limit(path, make, client, db, pipeline, spotify):
+async def test_cached_results_are_free_even_at_the_limit(client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR)
     cached = await make_track(db, "Cached", spotify_id="cached")
-    gen = await make(db, cached)
+    gen = await make_tab(db, cached)
     login(client, user)
 
-    response = await client.post(path, json={"spotify_track_id": "cached"})
+    response = await client.post(GENERATE, json={"spotify_track_id": "cached"})
 
     assert response.status_code == 200
     assert response.json()["job_id"] == gen.id
     assert pipeline == []
 
 
-@pytest.mark.parametrize("path, make", [("/tabs/generate", make_tab), ("/chiptune/generate", make_chip)])
 @pytest.mark.parametrize("why", ["force", "failed", "stale_algorithm"])
-async def test_reprocessing_counts_as_a_new_job(path, make, why, client, db, pipeline, spotify):
+async def test_reprocessing_counts_as_a_new_job(why, client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR)
     track = await make_track(db, "Known", spotify_id="known")
-    await make(
+    await make_tab(
         db, track,
         status="failed" if why == "failed" else "done",
         algorithm="0.0.1" if why == "stale_algorithm" else None,
     )
     login(client, user)
 
-    response = await client.post(path, json={"spotify_track_id": "known", "force": why == "force"})
+    response = await client.post(GENERATE, json={"spotify_track_id": "known", "force": why == "force"})
 
     assert response.status_code == 429
     assert pipeline == []
@@ -107,12 +97,9 @@ async def test_old_requests_and_cache_hits_do_not_count(db):
         tab = await make_tab(db, track, age_minutes=30)
         await make_tab_request(db, other, tab, age_minutes=30)
         await make_tab_request(db, user, tab, age_minutes=5)
-        chip = await make_chip(db, track, age_minutes=30)
-        await make_chip_request(db, other, chip, age_minutes=30)
-        await make_chip_request(db, user, chip, age_minutes=5)
 
     assert await jobs_started_recently(db, user) == 3
-    assert await jobs_started_recently(db, other) == 8
+    assert await jobs_started_recently(db, other) == 4
 
 
 async def test_limit_is_per_user(client, db, pipeline, spotify):
@@ -130,8 +117,7 @@ async def test_generate_records_count_toward_the_limit(client, db, pipeline, spo
     login(client, user)
 
     await client.post("/tabs/generate", json={"spotify_track_id": "a"})
-    await client.post("/chiptune/generate", json={"spotify_track_id": "a"})
+    await client.post("/tabs/generate", json={"spotify_track_id": "b"})
     await client.post("/tabs/generate", json={"spotify_track_id": "a"})  # cache hit (pending job)
-    await client.post("/chiptune/generate", json={"spotify_track_id": "a"})  # cache hit
 
     assert await jobs_started_recently(db, user) == 2

@@ -7,12 +7,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import Base
-from app.models.chiptune import ChiptuneGeneration, UserChiptuneRequest
 from app.models.folder import Folder
 from app.models.tab import TabGeneration, UserTabRequest
 from app.models.track import Track
 from app.models.user import User
-from app.routes import chiptune as chiptune_routes
 from app.routes import tabs as tab_routes
 from app.services.token_service import encrypt
 
@@ -105,30 +103,9 @@ async def make_tab(db, track, status="done", age_minutes=0, algorithm=None, tab_
     return gen
 
 
-async def make_chip(db, track, status="done", age_minutes=0, algorithm=None) -> ChiptuneGeneration:
-    created = _now() - timedelta(minutes=age_minutes)
-    gen = ChiptuneGeneration(
-        track_id=track.id, status=status, created_at=created,
-        completed_at=created + timedelta(seconds=30) if status == "done" else None,
-        algorithm_version=algorithm or chiptune_routes.CURRENT_ALGORITHM,
-        chiptune_data={"heavy": True} if status == "done" else None,
-    )
-    db.add(gen)
-    await db.commit()
-    return gen
-
-
 async def make_tab_request(db, user, gen, age_minutes=0) -> UserTabRequest:
     row = UserTabRequest(user_id=user.id, track_id=gen.track_id, tab_generation_id=gen.id,
                          requested_at=_now() - timedelta(minutes=age_minutes))
-    db.add(row)
-    await db.commit()
-    return row
-
-
-async def make_chip_request(db, user, gen, age_minutes=0) -> UserChiptuneRequest:
-    row = UserChiptuneRequest(user_id=user.id, track_id=gen.track_id, chiptune_generation_id=gen.id,
-                              requested_at=_now() - timedelta(minutes=age_minutes))
     db.add(row)
     await db.commit()
     return row

@@ -8,7 +8,7 @@ from app.database import Base
 
 
 class Folder(Base):
-    """A user-created folder for saving songs (tabs and/or 16-bit versions)."""
+    """A user-created folder for saving songs."""
 
     __tablename__ = "folders"
 
@@ -21,7 +21,7 @@ class Folder(Base):
 
 
 class FolderItem(Base):
-    """A saved song inside a folder. item_type says which format was saved."""
+    """A saved song inside a folder."""
 
     __tablename__ = "folder_items"
     __table_args__ = (
@@ -32,7 +32,8 @@ class FolderItem(Base):
     folder_id: Mapped[str] = mapped_column(String, ForeignKey("folders.id"), nullable=False, index=True)
     track_id: Mapped[str] = mapped_column(String, ForeignKey("tracks.id"), nullable=False, index=True)
 
-    # "tab" | "chiptune"
+    # "tab". Rows with any other value belong to a removed feature: they stay
+    # stored but are never listed or counted.
     item_type: Mapped[str] = mapped_column(String, nullable=False)
 
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

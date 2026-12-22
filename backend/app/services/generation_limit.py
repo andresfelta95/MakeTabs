@@ -1,13 +1,13 @@
 """
 Per-user limit on new pipeline jobs (docs/accounts.md, "Access rules").
 
-Generating a tab or chiptune runs Demucs/basic-pitch on the GPU, so each
-account may *start* at most GENERATION_LIMIT_PER_HOUR new jobs per rolling
-hour, tabs and chiptunes combined. Requests answered from an existing
-generation (cached results) are free and never blocked.
+Generating a tab runs Demucs/basic-pitch on the GPU, so each account may
+*start* at most GENERATION_LIMIT_PER_HOUR new jobs per rolling hour. Requests
+answered from an existing generation (cached results) are free and never
+blocked.
 
 A request row "started a job" when it is the first request row recorded for
-its generation: both routes insert the generation and that first request row
+its generation: the route inserts the generation and that first request row
 in the same transaction, and every later request for the same generation
 (cache hits, other users) is recorded after it.
 """
@@ -20,7 +20,6 @@ from sqlalchemy import exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.models.chiptune import UserChiptuneRequest
 from app.models.tab import UserTabRequest
 from app.models.user import User
 
@@ -28,29 +27,22 @@ GENERATION_LIMIT_PER_HOUR = int(os.getenv("GENERATION_LIMIT_PER_HOUR", "20"))
 GENERATION_WINDOW = timedelta(hours=1)
 
 
-def _started_jobs_since(model, generation_fk: str, user_id: str, since: datetime):
-    """Scalar subquery: this user's request rows since `since` that created their generation."""
-    earlier = aliased(model)
-    return (
+async def jobs_started_recently(db: AsyncSession, user: User) -> int:
+    """This user's request rows within the window that created their generation."""
+    since = datetime.now(timezone.utc) - GENERATION_WINDOW
+    earlier = aliased(UserTabRequest)
+    result = await db.execute(
         select(func.count())
-        .select_from(model)
+        .select_from(UserTabRequest)
         .where(
-            model.user_id == user_id,
-            model.requested_at >= since,
+            UserTabRequest.user_id == user.id,
+            UserTabRequest.requested_at >= since,
             ~exists().where(
-                getattr(earlier, generation_fk) == getattr(model, generation_fk),
-                earlier.requested_at < model.requested_at,
+                earlier.tab_generation_id == UserTabRequest.tab_generation_id,
+                earlier.requested_at < UserTabRequest.requested_at,
             ),
         )
-        .scalar_subquery()
     )
-
-
-async def jobs_started_recently(db: AsyncSession, user: User) -> int:
-    since = datetime.now(timezone.utc) - GENERATION_WINDOW
-    tabs = _started_jobs_since(UserTabRequest, "tab_generation_id", user.id, since)
-    chips = _started_jobs_since(UserChiptuneRequest, "chiptune_generation_id", user.id, since)
-    result = await db.execute(select(tabs + chips))
     return int(result.scalar_one())
 
 

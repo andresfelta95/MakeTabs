@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import normalize_email, utcnow
 from app.models.auth import AuthEvent, AuthIdentity, AuthSession, EmailLoginToken, OAuthState
-from app.models.chiptune import UserChiptuneRequest
 from app.models.folder import Folder, FolderItem
 from app.models.tab import UserTabRequest
 from app.models.user import User
@@ -234,11 +233,12 @@ async def delete_account(db: AsyncSession, user: User) -> None:
     await db.execute(delete(FolderItem).where(FolderItem.folder_id.in_(folder_ids)))
     await db.execute(delete(Folder).where(Folder.user_id == uid))
     await db.execute(delete(UserTabRequest).where(UserTabRequest.user_id == uid))
-    await db.execute(delete(UserChiptuneRequest).where(UserChiptuneRequest.user_id == uid))
     await db.execute(delete(AuthIdentity).where(AuthIdentity.user_id == uid))
     await db.execute(delete(AuthSession).where(AuthSession.user_id == uid))
     await db.execute(delete(OAuthState).where(OAuthState.link_user_id == uid))
     if user.email_normalized:
         await db.execute(delete(EmailLoginToken).where(EmailLoginToken.email_normalized == user.email_normalized))
     await db.execute(update(AuthEvent).where(AuthEvent.user_id == uid).values(user_id=None))
+    # Request rows of removed features have no model here; the database deletes
+    # them with the user (ON DELETE CASCADE, migration a9d4c7e1b305).
     await db.execute(delete(User).where(User.id == uid))

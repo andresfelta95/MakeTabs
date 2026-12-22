@@ -16,8 +16,8 @@ How songs are found (no API exists; these are the public pages):
      (busca.php?exp=…) gives the artist's link.
   3. Version n lives at /{artist}/{song}.shtml (n = 1) or /{song}-{n}.shtml.
 
-Every page is cached on disk for CACHE_TTL, so a tab and a 16-bit request for
-the same song, or a regeneration, don't hit La Cuerda again.
+Every page is cached on disk for CACHE_TTL, so regenerating a song doesn't hit
+La Cuerda again.
 """
 
 from __future__ import annotations

@@ -1,21 +1,19 @@
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 from _support import FakeIdP, email_sign_in, google_flow, spotify_flow
 from app.models import (
     AuthEvent,
     AuthIdentity,
     AuthSession,
-    ChiptuneGeneration,
     EmailLoginToken,
     Folder,
     FolderItem,
     TabGeneration,
     Track,
     User,
-    UserChiptuneRequest,
     UserTabRequest,
 )
 from conftest import make_client
@@ -31,17 +29,24 @@ async def count(db, model) -> int:
 
 async def seed_history(db, user_id: str, track: Track) -> None:
     tab = TabGeneration(track_id=track.id, status="done")
-    chip = ChiptuneGeneration(track_id=track.id, status="done")
-    db.add_all([tab, chip])
+    db.add(tab)
     await db.flush()
     folder = Folder(user_id=user_id, name="Faves")
     db.add(folder)
     await db.flush()
     db.add_all([
         FolderItem(folder_id=folder.id, track_id=track.id, item_type="tab"),
+        FolderItem(folder_id=folder.id, track_id=track.id, item_type="chiptune"),
         UserTabRequest(user_id=user_id, track_id=track.id, tab_generation_id=tab.id),
-        UserChiptuneRequest(user_id=user_id, track_id=track.id, chiptune_generation_id=chip.id),
     ])
+    # The 16-bit tables have no models; they come from the real migrations.
+    chip = {"c": str(uuid.uuid4()), "t": track.id}
+    await db.execute(text(
+        "INSERT INTO chiptune_generations (id, track_id, status, algorithm_version) VALUES (:c, :t, 'done', '3.5.0')"
+    ), chip)
+    await db.execute(text(
+        "INSERT INTO user_chiptune_requests (id, user_id, track_id, chiptune_generation_id) VALUES (:id, :u, :t, :c)"
+    ), {**chip, "id": str(uuid.uuid4()), "u": user_id})
     await db.commit()
 
 
@@ -75,16 +80,17 @@ async def test_delete_account_removes_personal_data_keeps_catalog(client, mock_h
     assert await count(db, AuthIdentity) == 0
     assert (await db.execute(select(AuthSession.user_id).distinct())).scalars().all() == [other_me["id"]]
     assert (await db.execute(select(Folder.user_id))).scalars().all() == [other_me["id"]]
-    assert await count(db, FolderItem) == 1
+    assert await count(db, FolderItem) == 2
     assert (await db.execute(select(UserTabRequest.user_id))).scalars().all() == [other_me["id"]]
-    assert (await db.execute(select(UserChiptuneRequest.user_id))).scalars().all() == [other_me["id"]]
+    requesters = (await db.execute(text("SELECT user_id FROM user_chiptune_requests"))).scalars().all()
+    assert requesters == [other_me["id"]]
     assert (await db.execute(
         select(func.count()).select_from(EmailLoginToken).where(EmailLoginToken.email_normalized == "gone@example.com")
     )).scalar_one() == 0
     # Shared catalog stays.
     assert await count(db, Track) == 1
     assert await count(db, TabGeneration) == 2
-    assert await count(db, ChiptuneGeneration) == 2
+    assert (await db.execute(text("SELECT count(*) FROM chiptune_generations"))).scalar_one() == 2
     # Audit trail survives without the user link.
     assert (await db.execute(select(func.count()).select_from(AuthEvent).where(AuthEvent.user_id == me["id"]))).scalar_one() == 0
     assert "account_deleted" in (await db.execute(select(AuthEvent.event))).scalars().all()

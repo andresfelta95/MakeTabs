@@ -1,5 +1,5 @@
 """
-Beat-aligned quantization grid shared by the tab and chiptune ML pipelines.
+Beat-aligned quantization grid for the tab pipelines.
 
 The old approach divided absolute time by a constant measure duration derived
 from a single global BPM estimate. Real recordings drift, so a 1% tempo error

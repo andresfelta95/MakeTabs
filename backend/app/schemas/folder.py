@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.track import TrackOut
 
-ItemType = Literal["tab", "chiptune"]
+ItemType = Literal["tab"]
 
 
 class FolderCreate(BaseModel):
@@ -21,7 +21,6 @@ class FolderOut(BaseModel):
     name: str
     created_at: datetime
     tab_count: int = 0
-    chiptune_count: int = 0
 
 
 class FolderItemOut(BaseModel):
@@ -29,7 +28,7 @@ class FolderItemOut(BaseModel):
     item_type: ItemType
     added_at: datetime
     track: TrackOut
-    # Latest generation job for this track in this format, if any
+    # Latest tab job for this track, if any
     job_id: str | None = None
     job_status: str | None = None
 
@@ -43,4 +42,4 @@ class FolderDetailOut(BaseModel):
 
 class AddFolderItemRequest(BaseModel):
     spotify_track_id: str
-    item_type: ItemType
+    item_type: ItemType = "tab"

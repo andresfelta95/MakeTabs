@@ -32,7 +32,6 @@ from app.config import settings
 from app.database import Base, get_db
 from app.main import app as fastapi_app
 from app.models.user import User
-from app.routes import chiptune as chiptune_routes
 from app.routes import tabs as tab_routes
 from app.services.spotify_app_client import app_token
 from app.services.spotify_client import SPOTIFY_API_BASE, SPOTIFY_TOKEN_URL, user_has_spotify
@@ -47,7 +46,10 @@ def _schema():
     async def create():
         engine = create_async_engine(settings.database_url, poolclass=NullPool)
         async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
+            # Not drop_all: tables without a model (a removed feature's data) may
+            # be there too, and their foreign keys would block it.
+            await conn.execute(text("DROP SCHEMA public CASCADE"))
+            await conn.execute(text("CREATE SCHEMA public"))
             await conn.run_sync(Base.metadata.create_all)
         await engine.dispose()
 
@@ -150,17 +152,13 @@ async def client(sessionmaker):
 
 @pytest.fixture
 def pipeline(monkeypatch):
-    """Replaces both pipeline entry points; records every scheduled job."""
+    """Replaces the pipeline entry point; records every scheduled job."""
     calls: list[tuple[str, str]] = []
 
     async def fake_tab_job(job_id, title, artist, duration_ms):
         calls.append(("tab", job_id))
 
-    async def fake_chip_job(job_id, title, artist, duration_ms):
-        calls.append(("chiptune", job_id))
-
     monkeypatch.setattr(tab_routes, "process_tab_job", fake_tab_job)
-    monkeypatch.setattr(chiptune_routes, "process_chiptune_job", fake_chip_job)
     return calls
 
 
