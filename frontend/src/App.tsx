@@ -5,6 +5,7 @@ import { MotionProvider, ThemeProvider, ToastProvider } from "pixelkit";
 import { useAuth } from "./hooks/useAuth";
 import { SettingsProvider, useSettings } from "./context/Settings";
 import AppLinks from "./components/AppLinks";
+import Broken from "./components/Broken";
 import { LoadingPage } from "./components/Layout";
 import { SignInPromptProvider } from "./components/SignInPrompt";
 import Landing from "./pages/Landing";
@@ -62,35 +63,37 @@ export default function App() {
   return (
     <SettingsProvider>
       <Look>
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            <AppLinks>
-              <SignInPromptProvider>
-                <Suspense fallback={<LoadingPage />}>
-                  <Routes>
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/auth/email" element={<EmailVerify />} />
-                    <Route path="/callback" element={<Callback />} />
-                    <Route path="/" element={<Landing />} />
-                    <Route path="/tabs" element={<TabsLibrary />} />
-                    <Route path="/tab/:jobId" element={<TabViewer />} />
-                    <Route path="/16bit/*" element={<GoTo8bitify />} />
-                    <Route path="/chiptune/*" element={<GoTo8bitify />} />
-                    <Route
-                      path="/account"
-                      element={
-                        <RequireAuth>
-                          <Account />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </Suspense>
-              </SignInPromptProvider>
-            </AppLinks>
-          </BrowserRouter>
-        </QueryClientProvider>
+        <Broken>
+          <QueryClientProvider client={queryClient}>
+            <BrowserRouter>
+              <AppLinks>
+                <SignInPromptProvider>
+                  <Suspense fallback={<LoadingPage />}>
+                    <Routes>
+                      <Route path="/login" element={<Login />} />
+                      <Route path="/auth/email" element={<EmailVerify />} />
+                      <Route path="/callback" element={<Callback />} />
+                      <Route path="/" element={<Landing />} />
+                      <Route path="/tabs" element={<TabsLibrary />} />
+                      <Route path="/tab/:jobId" element={<TabViewer />} />
+                      <Route path="/16bit/*" element={<GoTo8bitify />} />
+                      <Route path="/chiptune/*" element={<GoTo8bitify />} />
+                      <Route
+                        path="/account"
+                        element={
+                          <RequireAuth>
+                            <Account />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                  </Suspense>
+                </SignInPromptProvider>
+              </AppLinks>
+            </BrowserRouter>
+          </QueryClientProvider>
+        </Broken>
       </Look>
     </SettingsProvider>
   );

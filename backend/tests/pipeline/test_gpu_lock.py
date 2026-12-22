@@ -90,6 +90,15 @@ def test_a_crashed_holder_frees_the_lock(other_process, lock_file):
     assert not is_locked(lock_file)
 
 
+def test_it_gives_up_when_nobody_lets_go(other_process, lock_file, monkeypatch):
+    monkeypatch.setattr(gpu_lock_module, "MAX_WAIT_S", 0.2)
+    monkeypatch.setattr(gpu_lock_module, "POLL_S", 0.05)
+    assert says(other_process()) == b"locked\n"
+    with pytest.raises(gpu_lock_module.GpuBusy, match="try again later"):
+        with gpu_lock():
+            pytest.fail("got the lock")
+
+
 def test_an_error_inside_the_block_frees_the_lock(lock_file):
     with pytest.raises(ValueError):
         with gpu_lock():

@@ -128,6 +128,7 @@ const NAMED: Record<string, string> = {
 };
 
 export function tuningName(tuning: string[]): string {
+  // The high string is "e" in our own tabs and "E" in older ones.
   const letters = tuning.join(" ");
-  return NAMED[letters] ?? letters;
+  return NAMED[letters.toUpperCase()] ?? letters;
 }

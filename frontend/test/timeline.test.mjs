@@ -53,6 +53,7 @@ test("names", () => {
   assert.equal(barAndBeat(0, 2), "1.1");
   assert.equal(barAndBeat(3.6, 2), "2.4");
   assert.equal(tuningName(tab.tuning), "Standard tuning");
+  assert.equal(tuningName(["E", "A", "D", "G", "B", "e"]), "Standard tuning");
   assert.equal(tuningName(["C", "G", "C", "F", "A", "D"]), "C G C F A D");
 });
 
