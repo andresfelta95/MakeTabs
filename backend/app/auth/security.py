@@ -11,7 +11,7 @@ import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -73,8 +73,14 @@ def constant_time_equals(a: str | None, b: str | None) -> bool:
     return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
-def normalize_email(email: str) -> str:
-    return email.strip().lower()
+def normalize_email(email: str | None) -> str | None:
+    """Trimmed and lowercased; None if it isn't plain ASCII.
+
+    Lowercasing maps some other characters onto ASCII letters, and two
+    different addresses must never share an account.
+    """
+    email = (email or "").strip()
+    return email.lower() if email.isascii() and email else None
 
 
 def client_ip(request: Request) -> str | None:
@@ -115,18 +121,26 @@ def record_event(
     provider: str | None = None,
 ) -> None:
     """Add an audit row (caller commits) and log it. Never pass secrets here."""
-    ip = client_ip(request) if request is not None else None
     db.add(
         AuthEvent(
             user_id=user_id,
             event=event,
             provider=provider,
-            ip=ip,
+            ip=client_ip(request) if request is not None else None,
             user_agent=user_agent(request) if request is not None else None,
             created_at=utcnow(),
         )
     )
-    logger.info("auth_event event=%s provider=%s user=%s ip=%s", event, provider or "-", user_id or "-", ip or "-")
+    # The address stays in the table (rate limits); the log has none.
+    logger.info("auth_event event=%s provider=%s user=%s", event, provider or "-", user_id or "-")
+
+
+async def lock_keys(db: AsyncSession, *keys: str) -> None:
+    """Hold these keys until the transaction ends, so a limit is counted and used by one request at a time."""
+    if db.get_bind().dialect.name != "postgresql":
+        return  # SQLite (development) has no such locks
+    for key in sorted(keys):  # one order for everyone, so requests can't wait for each other
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key})
 
 
 async def count_events(db: AsyncSession, events: list[str], *, ip: str | None) -> int:

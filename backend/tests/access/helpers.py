@@ -1,5 +1,6 @@
 """Data factories, constants and small helpers for the access tests."""
 
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -27,6 +28,11 @@ def _now() -> datetime:
 
 def login(client, user: User | None) -> None:
     client.auth_state.user_id = user.id if user else None
+
+
+def track_id(name: str) -> str:
+    """A readable id in Spotify's format: 22 letters and digits."""
+    return re.sub(r"[^A-Za-z0-9]", "", name).ljust(22, "0")
 
 
 def spotify_track_json(spotify_id: str, title: str = "Song", artist: str = "Band") -> dict:
@@ -82,7 +88,7 @@ async def make_user(db: AsyncSession, role: str) -> User | None:
 
 
 async def make_track(db, title="Song", artist="Band", spotify_id=None) -> Track:
-    track = Track(spotify_id=spotify_id or f"t-{uuid.uuid4().hex[:10]}", title=title, artist=artist,
+    track = Track(spotify_id=spotify_id or uuid.uuid4().hex[:22], title=title, artist=artist,
                   album="Album", duration_ms=180000)
     db.add(track)
     await db.commit()

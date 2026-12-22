@@ -87,13 +87,10 @@ async def test_logout_post_revokes_and_clears_cookie(client, outbox, db):
         assert (await other.get("/auth/me")).status_code == 401
 
 
-async def test_logout_get_kept_for_old_clients(client, outbox):
-    await email_sign_in(client, outbox, "oldclient@example.com")
-    token = client.cookies.get(COOKIE)
-    assert (await client.get("/auth/logout")).status_code == 200
-    async with make_client() as other:
-        other.cookies.set(COOKIE, token)
-        assert (await other.get("/auth/me")).status_code == 401
+async def test_logout_is_post_only(client, outbox):
+    await email_sign_in(client, outbox, "get@example.com")
+    assert (await client.get("/auth/logout")).status_code == 405
+    assert (await client.get("/auth/me")).status_code == 200
 
 
 async def test_session_list_revoke_one_and_sign_out_everywhere(outbox):

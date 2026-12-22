@@ -75,8 +75,11 @@ Passkeys/WebAuthn are still ECDSA-only industry-wide, so they're out of scope.
   `user_agent`, `created_at`. Also the source for rate limiting.
 
 Account linking rule: a provider identity links to an existing user **only**
-by a **verified** email (`email_verified` true from Google/Apple, or a
-completed email login). Spotify does not assert verified emails, so Spotify
+by a **verified** email: a completed email login, or `email_verified` from
+Google/Apple for an address they run themselves (Google: gmail.com or a
+Workspace account; Apple: icloud.com, me.com, mac.com, Hide My Email). With
+any other address, sign in by email first and link the provider from the
+account page. Spotify does not assert verified emails, so Spotify
 never auto-links; it links explicitly from the account page.
 
 ## Backend interface (Python)
@@ -107,7 +110,7 @@ async def require_spotify_user(request, db) -> User       # 401 as above; 403 {"
 | `POST /auth/apple/callback` | Apple | form_post; same redirect behaviour as Google (303) |
 | `GET /auth/login` (alias `/auth/spotify/login`) `?next=&link=1` | any | 302 to Spotify (existing flow, state now server-side) |
 | `POST /auth/exchange` `{code, state}` | frontend `/callback` | unchanged contract; returns `MeOut` |
-| `POST /auth/logout` | user | revokes current session. (`GET` kept one release for old clients) |
+| `POST /auth/logout` | user | revokes current session. |
 | `GET /auth/sessions` | user | `[{id, created_at, last_seen_at, user_agent, current}]` |
 | `DELETE /auth/sessions/{id}` | user | revoke one |
 | `POST /auth/sessions/revoke-others` | user | sign out everywhere else |
@@ -155,7 +158,7 @@ Response details:
 - `DELETE /auth/identities/{provider}`: `provider` may also be `email`
   (clears the verified email as a sign-in method). 200 `MeOut`; 404
   `{"detail": "not_linked"}`; 409 `last_sign_in_method`.
-- `POST /auth/logout` (and `GET`): 200 `{"message": "Logged out"}`, cookie cleared.
+- `POST /auth/logout`: 200 `{"message": "Logged out"}`, cookie cleared.
 - `DELETE /auth/sessions/{id}`: 204; 404 `{"detail": "not_found"}` for an
   unknown/foreign/already-revoked id. Revoking the current one clears the cookie.
 - `POST /auth/sessions/revoke-others`: 200 `{"revoked": <count>}`.

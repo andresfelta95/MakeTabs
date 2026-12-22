@@ -8,7 +8,7 @@ became `items`. Spotify only shares the songs of playlists you own or collaborat
 import pytest
 from httpx import Response
 
-from .helpers import login, make_user, spotify_track_json
+from .helpers import login, make_user, spotify_track_json, track_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -26,13 +26,13 @@ async def test_playlist_songs_come_from_the_items_endpoint(client, db, spotify):
     }))
     login(client, await make_user(db, "spotify"))
 
-    response = await client.get("/spotify/playlists/p1/tracks?limit=50")
+    response = await client.get("/spotify/playlists/" + track_id("p1") + "/tracks?limit=50")
 
     assert response.status_code == 200
     body = response.json()
     assert [t["spotify_id"] for t in body["items"]] == ["a", "b"]
     assert body["unavailable"] is False
-    assert "/playlists/p1/items" in str(spotify.routes["playlist_tracks"].calls[-1].request.url)
+    assert f"/playlists/{track_id('p1')}/items" in str(spotify.routes["playlist_tracks"].calls[-1].request.url)
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -40,7 +40,7 @@ async def test_a_playlist_spotify_will_not_share_is_unavailable_not_empty(client
     spotify.routes["playlist_tracks"].mock(return_value=Response(status))
     login(client, await make_user(db, "spotify"))
 
-    response = await client.get("/spotify/playlists/p1/tracks")
+    response = await client.get("/spotify/playlists/" + track_id("p1") + "/tracks")
 
     assert response.status_code == 200
     assert response.json()["items"] == []

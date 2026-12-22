@@ -6,7 +6,7 @@ import pytest
 
 from app.services.retired import RETIRED_MESSAGE
 
-from .helpers import login, make_tab, make_track, make_user
+from .helpers import login, make_tab, make_track, make_user, track_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -39,22 +39,22 @@ async def test_retired_tab_detail_is_a_failed_job_without_data(client, db):
 
 
 async def test_statuses_report_retired_tabs_as_failed(client, db):
-    track = await make_track(db, spotify_id="old")
+    track = await make_track(db, spotify_id=track_id("old"))
     await make_tab(db, track, source="songsterr")
     login(client, None)
 
-    body = (await client.get("/tabs/statuses", params={"ids": "old"})).json()
+    body = (await client.get("/tabs/statuses", params={"ids": track.spotify_id})).json()
 
-    assert body["old"]["status"] == "failed"
+    assert body[track.spotify_id]["status"] == "failed"
 
 
 async def test_requesting_a_retired_song_rebuilds_it(client, db, pipeline, spotify):
     user = await make_user(db, "account")
-    track = await make_track(db, spotify_id="retired")
+    track = await make_track(db, spotify_id=track_id("retired"))
     old = await make_tab(db, track, source="songsterr")
     login(client, user)
 
-    response = await client.post("/tabs/generate", json={"spotify_track_id": "retired"})
+    response = await client.post("/tabs/generate", json={"spotify_track_id": track_id("retired")})
 
     assert response.status_code == 200
     assert response.json()["job_id"] != old.id

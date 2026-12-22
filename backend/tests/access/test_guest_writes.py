@@ -4,7 +4,7 @@ import pytest
 
 from app.routes import tabs as tab_routes
 
-from .helpers import login, make_folder, make_tab, make_track, make_user, row_counts
+from .helpers import login, make_folder, make_tab, make_track, make_user, row_counts, track_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -12,12 +12,12 @@ pytestmark = pytest.mark.asyncio
 @pytest.mark.parametrize("track_state", ["unknown", "known_failed", "known_done"])
 @pytest.mark.parametrize("force", [False, True])
 async def test_guest_cannot_generate(track_state, force, client, db, pipeline, spotify):
-    spotify_id = "never-seen"
+    spotify_id = track_id("never-seen")
     if track_state != "unknown":
-        track = await make_track(db, spotify_id="seen")
+        track = await make_track(db, spotify_id=track_id("seen"))
         status = "failed" if track_state == "known_failed" else "done"
         await make_tab(db, track, status=status)
-        spotify_id = "seen"
+        spotify_id = track.spotify_id
     before = await row_counts(db)
     login(client, None)
 
@@ -32,7 +32,7 @@ async def test_guest_cannot_generate(track_state, force, client, db, pipeline, s
 
 async def test_guest_folder_writes_change_nothing(client, db, spotify):
     owner = await make_user(db, "account")
-    track = await make_track(db, spotify_id="seen")
+    track = await make_track(db, spotify_id=track_id("seen"))
     await make_tab(db, track)
     folder = await make_folder(db, owner)
     before = await row_counts(db)
@@ -42,8 +42,8 @@ async def test_guest_folder_writes_change_nothing(client, db, spotify):
         client.post("/folders", json={"name": "Mine"}),
         client.patch(f"/folders/{folder.id}", json={"name": "Hijacked"}),
         client.delete(f"/folders/{folder.id}"),
-        client.post(f"/folders/{folder.id}/items", json={"spotify_track_id": "seen", "item_type": "tab"}),
-        client.delete(f"/folders/{folder.id}/items", params={"spotify_track_id": "seen", "item_type": "tab"}),
+        client.post(f"/folders/{folder.id}/items", json={"spotify_track_id": track_id("seen"), "item_type": "tab"}),
+        client.delete(f"/folders/{folder.id}/items", params={"spotify_track_id": track_id("seen"), "item_type": "tab"}),
     ]
     for attempt in attempts:
         assert (await attempt).status_code == 401
@@ -54,7 +54,7 @@ async def test_guest_folder_writes_change_nothing(client, db, spotify):
 
 async def test_guest_browsing_writes_nothing(client, db, pipeline, spotify, tmp_path, monkeypatch):
     monkeypatch.setattr(tab_routes, "AUDIO_DIR", tmp_path)
-    track = await make_track(db, spotify_id="seen")
+    track = await make_track(db, spotify_id=track_id("seen"))
     tab = await make_tab(db, track)
     (tmp_path / f"{tab.id}.wav").write_bytes(b"RIFF")
     before = await row_counts(db)
@@ -62,7 +62,7 @@ async def test_guest_browsing_writes_nothing(client, db, pipeline, spotify, tmp_
 
     for path in [
         "/catalog/tabs", f"/tabs/{tab.id}", f"/tabs/{tab.id}/audio",
-        "/tabs/statuses?ids=seen",
+        f"/tabs/statuses?ids={track.spotify_id}",
     ]:
         assert (await client.get(path)).status_code == 200, path
 
@@ -76,7 +76,7 @@ async def test_account_generate_schedules_exactly_one_job(client, db, pipeline, 
     user = await make_user(db, "account")
     login(client, user)
 
-    tab = await client.post("/tabs/generate", json={"spotify_track_id": "fresh"})
+    tab = await client.post("/tabs/generate", json={"spotify_track_id": track_id("fresh")})
 
     assert tab.status_code == 200
     assert pipeline == [("tab", tab.json()["job_id"])]

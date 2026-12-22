@@ -11,6 +11,7 @@ from .helpers import (
     make_track,
     make_user,
     row_counts,
+    track_id,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -32,7 +33,7 @@ async def test_limit_blocks_new_jobs(client, db, pipeline, spotify):
     before = await row_counts(db)
     login(client, user)
 
-    response = await client.post(GENERATE, json={"spotify_track_id": "one-too-many"})
+    response = await client.post(GENERATE, json={"spotify_track_id": track_id("one-too-many")})
 
     assert response.status_code == 429
     assert response.json() == {"detail": "generation_rate_limited"}
@@ -46,7 +47,7 @@ async def test_below_limit_is_allowed(client, db, pipeline, spotify):
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR - 1)
     login(client, user)
 
-    response = await client.post(GENERATE, json={"spotify_track_id": "last-one"})
+    response = await client.post(GENERATE, json={"spotify_track_id": track_id("last-one")})
 
     assert response.status_code == 200
     assert len(pipeline) == 1
@@ -55,11 +56,11 @@ async def test_below_limit_is_allowed(client, db, pipeline, spotify):
 async def test_cached_results_are_free_even_at_the_limit(client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR)
-    cached = await make_track(db, "Cached", spotify_id="cached")
+    cached = await make_track(db, "Cached", spotify_id=track_id("cached"))
     gen = await make_tab(db, cached)
     login(client, user)
 
-    response = await client.post(GENERATE, json={"spotify_track_id": "cached"})
+    response = await client.post(GENERATE, json={"spotify_track_id": track_id("cached")})
 
     assert response.status_code == 200
     assert response.json()["job_id"] == gen.id
@@ -70,7 +71,7 @@ async def test_cached_results_are_free_even_at_the_limit(client, db, pipeline, s
 async def test_reprocessing_counts_as_a_new_job(why, client, db, pipeline, spotify):
     user = await make_user(db, "account")
     await started_jobs(db, user, GENERATION_LIMIT_PER_HOUR)
-    track = await make_track(db, "Known", spotify_id="known")
+    track = await make_track(db, "Known", spotify_id=track_id("known"))
     await make_tab(
         db, track,
         status="failed" if why == "failed" else "done",
@@ -78,7 +79,7 @@ async def test_reprocessing_counts_as_a_new_job(why, client, db, pipeline, spoti
     )
     login(client, user)
 
-    response = await client.post(GENERATE, json={"spotify_track_id": "known", "force": why == "force"})
+    response = await client.post(GENERATE, json={"spotify_track_id": track_id("known"), "force": why == "force"})
 
     assert response.status_code == 429
     assert pipeline == []
@@ -108,7 +109,7 @@ async def test_limit_is_per_user(client, db, pipeline, spotify):
     await started_jobs(db, busy, GENERATION_LIMIT_PER_HOUR)
     login(client, fresh)
 
-    assert (await client.post("/tabs/generate", json={"spotify_track_id": "x"})).status_code == 200
+    assert (await client.post("/tabs/generate", json={"spotify_track_id": track_id("x")})).status_code == 200
 
 
 async def test_generate_records_count_toward_the_limit(client, db, pipeline, spotify):
@@ -116,8 +117,8 @@ async def test_generate_records_count_toward_the_limit(client, db, pipeline, spo
     user = await make_user(db, "account")
     login(client, user)
 
-    await client.post("/tabs/generate", json={"spotify_track_id": "a"})
-    await client.post("/tabs/generate", json={"spotify_track_id": "b"})
-    await client.post("/tabs/generate", json={"spotify_track_id": "a"})  # cache hit (pending job)
+    await client.post("/tabs/generate", json={"spotify_track_id": track_id("a")})
+    await client.post("/tabs/generate", json={"spotify_track_id": track_id("b")})
+    await client.post("/tabs/generate", json={"spotify_track_id": track_id("a")})  # cache hit (pending job)
 
     assert await jobs_started_recently(db, user) == 2

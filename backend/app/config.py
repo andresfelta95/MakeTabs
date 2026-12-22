@@ -49,7 +49,9 @@ class Settings(BaseSettings):
 
     # App
     frontend_url: str = "http://localhost:5173"
-    environment: str = "development"
+    # Production unless told otherwise: development mode (http cookies, sign-in
+    # codes in the log) has to be asked for with ENVIRONMENT=development.
+    environment: str = "production"
     # Preview deployments: comma-separated emails. When set, any other account is
     # treated as a guest (it can browse, not generate). Empty = everyone.
     allowed_emails: str = ""

@@ -17,6 +17,7 @@ from .helpers import (
     make_tab,
     make_track,
     make_user,
+    track_id,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -32,7 +33,7 @@ ENDPOINTS = {
     "tab_detail": ("GET", "/tabs/{tab_id}", {}, ANY),
     "tab_audio": ("GET", "/tabs/{tab_id}/audio", {}, ANY),
     "tab_statuses": ("GET", "/tabs/statuses", {"params": {"ids": "{sid}"}}, ANY),
-    "tab_generate": ("POST", "/tabs/generate", {"json": {"spotify_track_id": "brandnew"}}, ACCOUNT),
+    "tab_generate": ("POST", "/tabs/generate", {"json": {"spotify_track_id": track_id("brandnew")}}, ACCOUNT),
     "tab_history": ("GET", "/tabs/history", {}, ACCOUNT),
     "tab_by_track": ("GET", "/tabs/track/{sid}", {}, ACCOUNT),
     "folders_list": ("GET", "/folders", {}, ACCOUNT),
@@ -49,9 +50,9 @@ ENDPOINTS = {
         ACCOUNT_204,
     ),
     "spotify_search": ("GET", "/spotify/search", {"params": {"q": "song"}}, ACCOUNT),
-    "spotify_track": ("GET", "/spotify/tracks/abc123", {}, ACCOUNT),
+    "spotify_track": ("GET", "/spotify/tracks/" + track_id("abc123"), {}, ACCOUNT),
     "spotify_playlists": ("GET", "/spotify/playlists", {}, SPOTIFY),
-    "spotify_playlist_tracks": ("GET", "/spotify/playlists/p1/tracks", {}, SPOTIFY),
+    "spotify_playlist_tracks": ("GET", "/spotify/playlists/" + track_id("p1") + "/tracks", {}, SPOTIFY),
 }
 
 CASES = [
@@ -101,7 +102,7 @@ async def test_access_rule(name, role, expected, client, db, pipeline, spotify, 
 
 
 @pytest.mark.parametrize("role, token", [("account", APP_TOKEN), ("spotify", USER_ACCESS)])
-@pytest.mark.parametrize("path", ["/spotify/search?q=song", "/spotify/tracks/abc123"])
+@pytest.mark.parametrize("path", ["/spotify/search?q=song", "/spotify/tracks/" + track_id("abc123")])
 async def test_spotify_lookups_use_the_right_token(role, token, path, client, db, spotify):
     user = await make_user(db, role)
     login(client, user)
@@ -136,13 +137,13 @@ async def test_public_job_detail_includes_heavy_data(client, db):
 
 
 async def test_guest_statuses(client, db):
-    track = await make_track(db, spotify_id="known")
+    track = await make_track(db, spotify_id=track_id("known"))
     tab = await make_tab(db, track)
     login(client, None)
 
-    body = (await client.get("/tabs/statuses", params={"ids": "known,unknown,known"})).json()
+    body = (await client.get("/tabs/statuses", params={"ids": f"{track_id('known')},{track_id('unknown')},{track_id('known')}"})).json()
 
-    assert body == {"known": {"status": "done", "job_id": tab.id}}
+    assert body == {track_id("known"): {"status": "done", "job_id": tab.id}}
 
 
 async def test_missing_job_is_404_for_guests(client):

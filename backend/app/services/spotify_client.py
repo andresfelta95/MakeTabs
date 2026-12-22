@@ -15,6 +15,7 @@ Error handling shared with the app client:
 """
 
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -32,6 +33,14 @@ SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
 MAX_INLINE_RETRY_AFTER = 2.0
 # Spotify caps search results at 10 for apps in development mode
 SEARCH_LIMIT_CAP = 10
+
+
+_SPOTIFY_ID = re.compile(r"[A-Za-z0-9]{22}")
+
+
+def is_spotify_id(value: str) -> bool:
+    """Track and playlist ids are 22 letters and digits; only those go into a Spotify URL."""
+    return _SPOTIFY_ID.fullmatch(value) is not None
 
 
 class SpotifyAuthError(Exception):
@@ -188,6 +197,8 @@ class SpotifyClient:
         the user owns or collaborates on: for any other it answers 403/404,
         which comes back as `unavailable` rather than an empty playlist.
         """
+        if not is_spotify_id(playlist_id):
+            return {"items": [], "total": 0, "limit": limit, "offset": offset, "unavailable": True}
         try:
             data = await self._get(
                 f"/playlists/{playlist_id}/items",

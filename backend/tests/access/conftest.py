@@ -12,10 +12,13 @@ don't depend on how sessions are stored.
 """
 
 import asyncio
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # backend/ → `import app`
+
+os.environ.setdefault("ENVIRONMENT", "development")  # no secrets needed; before the app is imported
 
 import pytest
 import pytest_asyncio

@@ -3,8 +3,9 @@ Account resolution and lifecycle: who a provider identity belongs to,
 linking, unlinking, MeOut, and account deletion.
 
 Linking rule (docs/accounts.md): an identity joins an existing user only by
-a *verified* email, or explicitly through /auth/link/{provider} by a signed-in
-user. Spotify never auto-links.
+a *verified* email at the provider itself (oidc.provider_runs_email), or
+explicitly through /auth/link/{provider} by a signed-in user. Spotify never
+auto-links.
 """
 
 from __future__ import annotations
@@ -87,9 +88,10 @@ def mark_email_verified(user: User, email: str) -> None:
 
 async def _maybe_adopt_email(db: AsyncSession, user: User, email: str | None, verified: bool) -> None:
     """Give a user without a verified email the provider's verified one, if nobody else owns it."""
-    if not email or not verified or user.email_normalized:
+    email_n = normalize_email(email)
+    if not email_n or not verified or user.email_normalized:
         return
-    owner = await user_by_email(db, normalize_email(email))
+    owner = await user_by_email(db, email_n)
     if owner is None:
         mark_email_verified(user, email)
 
@@ -137,10 +139,11 @@ async def resolve_oidc_user(
             user.display_name = display_name
         return user
 
-    if not email or not email_verified:
+    email_n = normalize_email(email)
+    if not email_n or not email_verified:
         raise AccountError("email_unverified")
 
-    user = await user_by_email(db, normalize_email(email))
+    user = await user_by_email(db, email_n)
     if user is not None:
         if await _user_identity(db, user.id, provider) is not None:
             raise AccountError("already_linked")
@@ -208,6 +211,8 @@ async def resolve_spotify_user(
 
 async def unlink(db: AsyncSession, user: User, method: str) -> None:
     """Remove a sign-in method. Raises AccountError("not_linked" | "last_sign_in_method")."""
+    # One removal at a time: the next one must see what this one left.
+    await db.refresh(user, with_for_update=True)
     identities = await identities_for(db, user.id)
     methods = sign_in_methods(user, identities)
     if method not in methods:

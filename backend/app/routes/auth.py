@@ -49,6 +49,7 @@ from app.auth.security import (
     client_ip,
     constant_time_equals,
     count_events,
+    lock_keys,
     normalize_email,
     peppered_hash,
     rate_limited,
@@ -63,6 +64,7 @@ from app.auth.sessions import (
     create_session,
     load_session,
     revoke_user_sessions,
+    session_token_from,
     set_session_cookie,
 )
 from app.config import settings
@@ -194,7 +196,8 @@ async def _start_oauth(
 
 
 async def _consume_state(db: AsyncSession, request: Request, provider: str, state: str | None) -> OAuthState | None:
-    """Atomically mark the state used; None if unknown, used, expired, or from another browser."""
+    """Atomically mark the state used; None if unknown, used, expired, from another browser,
+    or a link whose user is no longer the one signed in."""
     if not state or len(state) > 256:
         return None
     now = utcnow()
@@ -221,6 +224,13 @@ async def _consume_state(db: AsyncSession, request: Request, provider: str, stat
                 return None
         elif not settings.is_dev:
             return None
+    # Apple's callback is a cross-site POST without the SameSite=Lax session cookie;
+    # there the binding cookie decides, as every sign-in and sign-out drops it.
+    no_cookie = provider == "apple" and session_token_from(request) is None
+    if row.link_user_id is not None and not no_cookie:
+        sess = await load_session(db, request)
+        if sess is None or sess.user_id != row.link_user_id:
+            return None
     return row
 
 
@@ -242,7 +252,8 @@ async def providers():
     )
 
 
-async def _logout(request: Request, db: AsyncSession) -> JSONResponse:
+@router.post("/logout")
+async def logout(request: Request, db: AsyncSession = Depends(get_db)):
     sess = await load_session(db, request)
     if sess is not None:
         await db.execute(update(AuthSession).where(AuthSession.id == sess.id).values(revoked_at=utcnow()))
@@ -251,17 +262,6 @@ async def _logout(request: Request, db: AsyncSession) -> JSONResponse:
     resp = JSONResponse({"message": "Logged out"})
     clear_session_cookie(resp)
     return resp
-
-
-@router.post("/logout")
-async def logout(request: Request, db: AsyncSession = Depends(get_db)):
-    return await _logout(request, db)
-
-
-@router.get("/logout", deprecated=True)
-async def logout_get(request: Request, db: AsyncSession = Depends(get_db)):
-    """Kept one release for old clients; use POST."""
-    return await _logout(request, db)
 
 
 # ------------------------------------------------------------------ email
@@ -286,11 +286,11 @@ async def email_start(
     db: AsyncSession = Depends(get_db),
 ):
     _require_enabled("email")
-    raw_email = body.email.strip()
-    if len(raw_email) > 254 or not _EMAIL_RE.match(raw_email):
+    email_n = normalize_email(body.email)
+    if email_n is None or len(email_n) > 254 or not _EMAIL_RE.match(email_n):
         raise HTTPException(status_code=422, detail="invalid_email")
-    email_n = normalize_email(raw_email)
     ip = client_ip(request)
+    await lock_keys(db, f"email-start:{email_n}", f"email-start-ip:{ip}")
     now = utcnow()
 
     if await count_events(db, ["email_start"], ip=ip) >= EMAIL_START_PER_IP:
@@ -332,7 +332,8 @@ async def email_start(
         params["next"] = next_path
     link = f"{settings.frontend_base}/auth/email?{urlencode(params)}"
     # Sent after the response: same response time whether or not the account exists.
-    background.add_task(send_login_email, raw_email, code, link)
+    # To the address that gets signed in, not as it was typed.
+    background.add_task(send_login_email, email_n, code, link)
     return {"sent": True}
 
 
@@ -345,6 +346,7 @@ async def email_verify(
 ):
     _require_enabled("email")
     ip = client_ip(request)
+    await lock_keys(db, f"email-verify-ip:{ip}")
     if await count_events(db, ["email_verify_ok", "email_verify_failed"], ip=ip) >= VERIFY_PER_IP:
         raise rate_limited()
     now = utcnow()
@@ -455,7 +457,7 @@ async def _finish_oidc(
             provider=provider,
             subject=str(claims["sub"]),
             email=claims.get("email"),
-            email_verified=oidc.claim_bool(claims.get("email_verified")),
+            email_verified=oidc.provider_runs_email(provider, claims),
             email_is_private=oidc.claim_bool(claims.get("is_private_email")),
             display_name=display_name,
             link_user_id=link_user_id,

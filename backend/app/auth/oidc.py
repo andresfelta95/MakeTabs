@@ -61,6 +61,25 @@ def claim_bool(value) -> bool:
     return value is True or (isinstance(value, str) and value.lower() == "true")
 
 
+_APPLE_MAIL = ("icloud.com", "me.com", "mac.com", "privaterelay.appleid.com")
+
+
+def provider_runs_email(provider: str, claims: dict) -> bool:
+    """Whether the provider itself runs the mailbox in the ID token.
+
+    `email_verified` also covers addresses at other mail services, checked once
+    when they were added. Only the provider's own addresses (for Google:
+    gmail.com, or a Workspace account, which has `hd`) decide which account a
+    first sign-in belongs to.
+    """
+    if not claim_bool(claims.get("email_verified")):
+        return False
+    domain = str(claims.get("email") or "").lower().rpartition("@")[2]
+    if provider == "google":
+        return bool(claims.get("hd")) or domain == "gmail.com"
+    return domain in _APPLE_MAIL
+
+
 # ---------------------------------------------------------------- JWKS cache
 
 

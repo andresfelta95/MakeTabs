@@ -34,6 +34,7 @@ from app.services.spotify_client import (
     SpotifyAuthError,
     SpotifyClient,
     _map_track,
+    is_spotify_id,
     map_search,
     raise_for_status,
     rate_limited,
@@ -184,6 +185,8 @@ class TrackLookup:
         return await self._call("search_tracks", query=query, limit=limit, offset=offset)
 
     async def get_track(self, spotify_track_id: str) -> dict:
+        if not is_spotify_id(spotify_track_id):
+            raise HTTPException(status_code=404, detail="spotify_track_not_found")
         return await self._call("get_track", spotify_track_id)
 
 

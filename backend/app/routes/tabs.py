@@ -32,6 +32,7 @@ from app.services.audio_pipeline import process_tab_job
 from app.services.generation_limit import enforce_generation_limit
 from app.services.retired import RETIRED_MESSAGE, tab_is_retired
 from app.services.spotify_app_client import track_lookup
+from app.services.spotify_client import is_spotify_id
 
 router = APIRouter(prefix="/tabs", tags=["tabs"])
 
@@ -63,6 +64,8 @@ async def generate_tabs(
     db: AsyncSession = Depends(get_db),
 ):
     spotify_id = body.spotify_track_id
+    if not is_spotify_id(spotify_id):
+        raise HTTPException(status_code=404, detail="spotify_track_not_found")
 
     # Ensure track is cached locally
     result = await db.execute(select(Track).where(Track.spotify_id == spotify_id))
@@ -159,6 +162,8 @@ async def get_tab_by_spotify_id(
     _: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if not is_spotify_id(spotify_track_id):
+        raise HTTPException(status_code=404, detail="Track not found")
     result = await db.execute(select(Track).where(Track.spotify_id == spotify_track_id))
     track = result.scalar_one_or_none()
     if not track:
@@ -184,7 +189,7 @@ async def get_tab_statuses(
     db: AsyncSession = Depends(get_db),
 ):
     """Return tab status for a comma-separated list of Spotify track IDs."""
-    spotify_ids = list(dict.fromkeys(i.strip() for i in ids.split(",") if i.strip()))[:MAX_STATUS_IDS]
+    spotify_ids = list(dict.fromkeys(i.strip() for i in ids.split(",") if is_spotify_id(i.strip())))[:MAX_STATUS_IDS]
     if not spotify_ids:
         return {}
 

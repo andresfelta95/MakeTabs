@@ -14,6 +14,18 @@ from app.routes import auth, catalog, folders, spotify, tabs
 # uvicorn only configures its own loggers; without this the pipeline
 # logger.info lines never reach docker logs.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s [%(name)s] %(message)s")
+# httpx logs every URL it calls, query included.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def _short_access_line(record: logging.LogRecord) -> bool:
+    """uvicorn's request log without the client address and the query string."""
+    _client, method, path, http_version, status = record.args
+    record.args = ("-", method, path.partition("?")[0], http_version, status)
+    return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_short_access_line)
 
 
 @asynccontextmanager

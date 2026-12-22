@@ -34,6 +34,7 @@ from app.schemas.folder import (
     ItemType,
 )
 from app.schemas.track import TrackOut
+from app.services.spotify_client import is_spotify_id
 
 router = APIRouter(prefix="/folders", tags=["folders"])
 
@@ -202,6 +203,8 @@ async def add_item(
 ):
     folder = await _get_owned_folder(folder_id, user, db)
 
+    if not is_spotify_id(body.spotify_track_id):
+        raise HTTPException(status_code=404, detail="Track not found — generate it first")
     result = await db.execute(select(Track).where(Track.spotify_id == body.spotify_track_id))
     track = result.scalar_one_or_none()
     if not track:
@@ -238,6 +241,8 @@ async def remove_item(
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_owned_folder(folder_id, user, db)
+    if not is_spotify_id(spotify_track_id):
+        return
 
     result = await db.execute(
         select(FolderItem)
