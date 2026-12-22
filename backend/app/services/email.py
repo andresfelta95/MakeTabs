@@ -44,7 +44,7 @@ async def send_login_email(to: str, code: str, link: str) -> None:
     """Send (or, in keyless development, log) the sign-in email. Never raises."""
     if not settings.resend_api_key:
         if settings.is_dev:
-            logger.info("DEV sign-in email for %s: code=%s link=%s", to, code, link)
+            logger.info("DEV sign-in email: code=%s link=%s", code, link)
         else:
             logger.error("email sign-in requested but RESEND_API_KEY is not set")
         return

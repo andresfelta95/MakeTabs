@@ -4,7 +4,7 @@ export const LOGIN_ERRORS: Record<string, string> = {
   oauth_failed: "That sign-in didn't go through. Give it another try, or use a different option.",
   state_invalid: "That sign-in link expired or was already used. Start again below.",
   email_unverified:
-    "That account's email isn't verified with the provider, so we can't use it to sign you in. Verify it there, or sign in with your email below.",
+    "We can't use that account's email address to sign you in. Sign in with your email below; you can link the account afterwards.",
   already_linked: "That sign-in is already connected to a different MakeTabs account.",
   provider_disabled: "That sign-in option isn't available right now. Pick another one below.",
   spotify: "Spotify didn't finish signing you in. Try again, or use another option.",

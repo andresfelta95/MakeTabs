@@ -1,0 +1,24 @@
+/* Sign-in buttons of other companies, with the colours of their guidelines.
+   Nothing else in the app may use raw colours (see test/kit-only.test.mjs). */
+.brand-button {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  min-height: 44px; padding: 0 16px; border: 1px solid transparent; border-radius: 22px;
+  font: 500 15px/20px system-ui, sans-serif; text-decoration: none;
+}
+.brand-button svg { width: 18px; height: 18px; flex: none; }
+
+/* Google: white with its outline, or #131314 on dark, and the four-colour G. */
+.brand-google { background: #ffffff; border-color: #747775; color: #1f1f1f; }
+.brand-google:hover { background: #f2f2f2; }
+[data-mode="dark"] .brand-google { background: #131314; border-color: #8e918f; color: #e3e3e3; }
+[data-mode="dark"] .brand-google:hover { background: #1f1f21; }
+
+/* Apple: black on light pages, white on dark ones. */
+.brand-apple { background: #000000; color: #ffffff; }
+.brand-apple:hover { background: #262626; }
+[data-mode="dark"] .brand-apple { background: #ffffff; color: #000000; }
+[data-mode="dark"] .brand-apple:hover { background: #e6e6e6; }
+
+/* Spotify green lives here and nowhere else. */
+.brand-spotify { background: #1ed760; color: #000000; }
+.brand-spotify:hover { background: #3be477; }

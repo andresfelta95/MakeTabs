@@ -66,7 +66,7 @@ async def test_pkce_verifier_matches_challenge(client, mock_http, idp):
     q = query(r.headers["location"])
     token = idp.id_token(
         iss="https://accounts.google.com", aud=settings.google_client_id, sub="s", nonce=q["nonce"],
-        email="p@example.com", email_verified=True,
+        email="p@example.com", email_verified=True, hd="example.com",
     )
     import httpx
 
@@ -151,7 +151,7 @@ async def test_state_is_single_use_and_must_exist(client, mock_http, idp):
     q = query(r.headers["location"])
     token = idp.id_token(
         iss="https://accounts.google.com", aud=settings.google_client_id, sub="s1", nonce=q["nonce"],
-        email="s@example.com", email_verified=True,
+        email="s@example.com", email_verified=True, hd="example.com",
     )
     import httpx
 
@@ -191,6 +191,41 @@ async def test_verified_email_links_to_existing_email_account(client, mock_http,
     assert me2["id"] == me["id"]
     assert me2["providers"] == ["email", "google"]
     assert len((await db.execute(select(User))).all()) == 1
+
+
+@pytest.mark.parametrize("email, hd, joins", [
+    ("ana@gmail.com", None, True),
+    ("ana@company.example", "company.example", True),
+    ("ana@mail.example", None, False),
+    ("ana@notgmail.com", None, False),
+])
+async def test_only_addresses_google_runs_join_an_account(client, mock_http, idp, outbox, db, email, hd, joins):
+    me = await email_sign_in(client, outbox, email)
+    async with make_client() as other:
+        r = await google_flow(other, mock_http, idp, email=email, hd=hd)
+        if joins:
+            assert error_of(r) is None
+            assert (await other.get("/auth/me")).json()["id"] == me["id"]
+        else:
+            assert error_of(r) == "email_unverified"
+            assert (await other.get("/auth/me")).status_code == 401
+    assert len((await db.execute(select(User))).all()) == 1
+
+
+async def test_other_addresses_do_not_open_an_account(client, mock_http, idp, db):
+    r = await google_flow(client, mock_http, idp, email="new@mail.example", hd=None)
+    assert error_of(r) == "email_unverified"
+    assert (await db.execute(select(User))).first() is None
+
+
+async def test_linked_google_account_signs_in_whatever_its_address(client, mock_http, idp, outbox):
+    me = await email_sign_in(client, outbox, "me@example.com")
+    r = await google_flow(client, mock_http, idp, start="/auth/link/google", email="me@mail.example", hd=None)
+    assert r.headers["location"] == f"{FRONTEND}/account"
+    async with make_client() as other:
+        r = await google_flow(other, mock_http, idp, email="me@mail.example", hd=None)
+        assert error_of(r) is None
+        assert (await other.get("/auth/me")).json()["id"] == me["id"]
 
 
 async def test_returning_user_is_found_by_subject(client, mock_http, idp):

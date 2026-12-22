@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -8,10 +9,11 @@ from sqlalchemy import func, select, update
 
 from _support import email_sign_in
 from app.auth.security import utcnow
+from app.config import settings
 from app.models.auth import AuthEvent, EmailLoginToken
 from app.models.user import User
 from app.services import email as email_service
-from conftest import FRONTEND
+from conftest import FRONTEND, make_client
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -138,6 +140,48 @@ async def test_malformed_requests(client, outbox):
     assert r.status_code == 400 and r.json() == {"detail": "invalid_code"}
 
 
+@pytest.mark.parametrize("email", ["\u212aim@example.com", "ana@ex\u0430mple.com", "\u00f1@example.com"])
+async def test_only_ascii_addresses(client, outbox, email):
+    r = await client.post("/auth/email/start", json={"email": email})
+    assert r.status_code == 422 and r.json() == {"detail": "invalid_email"}
+    r = await client.post("/auth/email/verify", json={"email": email, "code": "123456"})
+    assert r.status_code == 400 and r.json() == {"detail": "invalid_code"}
+    assert outbox == []
+
+
+async def test_the_code_goes_to_the_address_that_gets_signed_in(client, outbox):
+    await client.post("/auth/email/start", json={"email": " Mixed@Example.com "})
+    assert [m["to"] for m in outbox] == ["mixed@example.com"]
+
+
+async def test_limits_count_requests_at_the_same_time(client, outbox):
+    async def start(email, ip):
+        return (await client.post("/auth/email/start", json={"email": email}, headers={"CF-Connecting-IP": ip})).status_code
+
+    one_address = await asyncio.gather(*(start("same@example.com", f"203.0.113.{i}") for i in range(9)))
+    assert sorted(one_address) == [202] * 5 + [429] * 4
+    one_ip = await asyncio.gather(*(start(f"p{i}@example.com", "198.51.100.1") for i in range(24)))
+    assert sorted(one_ip) == [202] * 20 + [429] * 4
+
+
+async def test_code_attempts_count_requests_at_the_same_time(client, outbox, db):
+    await client.post("/auth/email/start", json={"email": "race@example.com"})
+    good = outbox.last_for("race@example.com")["code"]
+    bad = "000000" if good != "000000" else "111111"
+
+    async def verify(code, ip):
+        body = {"email": "race@example.com", "code": code}
+        return await client.post("/auth/email/verify", json=body, headers={"CF-Connecting-IP": ip})
+
+    replies = await asyncio.gather(*(verify(bad, f"203.0.113.{i}") for i in range(12)))
+    assert [r.json()["detail"] for r in replies].count("invalid_code") == 4
+    assert (await db.execute(select(EmailLoginToken.attempts))).scalar_one() == 5
+    assert (await verify(good, "203.0.113.99")).json() == {"detail": "too_many_attempts"}
+
+    replies = await asyncio.gather(*(verify(bad, "198.51.100.2") for _ in range(36)))
+    assert sorted(r.status_code for r in replies) == [400] * 30 + [429] * 6
+
+
 async def test_per_email_rate_limit(client, outbox):
     for _ in range(5):
         r = await client.post("/auth/email/start", json={"email": "rl@example.com"})
@@ -183,6 +227,39 @@ async def test_events_logged_without_secrets(client, outbox, db, caplog):
     session_cookie = client.cookies.get("__Host-mt_session")
     for secret in (msg["code"], token, session_cookie):
         assert secret and secret not in caplog.text
+
+
+async def test_log_has_no_addresses(client, outbox, caplog):
+    caplog.set_level(logging.INFO)
+    async with make_client(**{"CF-Connecting-IP": "203.0.113.77"}) as c:
+        await email_sign_in(c, outbox, "private@example.com")
+    assert "event=email_verify_ok" in caplog.text
+    assert "203.0.113.77" not in caplog.text and "private@" not in caplog.text
+
+
+async def test_development_log_has_the_code_but_not_the_address(monkeypatch, caplog):
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(settings, "resend_api_key", None)
+    monkeypatch.setattr(settings, "environment", "development")
+    await email_service.send_login_email("private@example.com", "123456", "https://x/y")
+    assert "123456" in caplog.text and "private@" not in caplog.text
+
+
+async def test_outbound_urls_are_not_logged(mock_http, caplog):
+    caplog.set_level(logging.INFO)
+    mock_http.get("https://api.spotify.com/v1/search").mock(return_value=httpx.Response(200))
+    async with httpx.AsyncClient() as c:
+        await c.get("https://api.spotify.com/v1/search", params={"q": "words"})
+    assert "words" not in caplog.text
+
+
+async def test_request_log_has_no_address_or_query(caplog):
+    # The arguments uvicorn logs a request with.
+    args = ("203.0.113.77:1234", "GET", "/auth/google/callback?code=abc&state=def", "1.1", 302)
+    logger = logging.getLogger("uvicorn.access")
+    record = logger.makeRecord(logger.name, logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d', args, None)
+    assert logger.filter(record)
+    assert record.getMessage() == '- - "GET /auth/google/callback HTTP/1.1" 302'
 
 
 async def test_resend_request_shape(mock_http):

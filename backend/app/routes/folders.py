@@ -1,14 +1,17 @@
 """
-Personal folder routes — users save songs (tabs / 16-bit) into named folders.
+Personal folder routes — users save songs into named folders.
 
 GET    /folders                      — list my folders with item counts
 POST   /folders                      — create a folder
 PATCH  /folders/{folder_id}          — rename a folder
 DELETE /folders/{folder_id}          — delete a folder (and its items)
-GET    /folders/{folder_id}          — folder contents (optionally filtered by item_type)
+GET    /folders/{folder_id}          — folder contents
 POST   /folders/{folder_id}/items    — save a song into the folder
-DELETE /folders/{folder_id}/items    — remove a song from the folder (by spotify id + type)
-GET    /folders/memberships          — map of saved songs → folder ids (one format)
+DELETE /folders/{folder_id}/items    — remove a song from the folder (by spotify id)
+GET    /folders/memberships          — map of saved songs → folder ids
+
+`item_type` may be omitted; "tab" is the only accepted value. Stored items of
+any other type are left out of every count and listing.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -16,7 +19,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.chiptune import ChiptuneGeneration
 from app.models.folder import Folder, FolderItem
 from app.models.tab import TabGeneration
 from app.models.track import Track
@@ -29,8 +31,10 @@ from app.schemas.folder import (
     FolderItemOut,
     FolderOut,
     FolderUpdate,
+    ItemType,
 )
 from app.schemas.track import TrackOut
+from app.services.spotify_client import is_spotify_id
 
 router = APIRouter(prefix="/folders", tags=["folders"])
 
@@ -54,7 +58,6 @@ async def list_folders(
         select(
             Folder,
             func.count(FolderItem.id).filter(FolderItem.item_type == "tab").label("tab_count"),
-            func.count(FolderItem.id).filter(FolderItem.item_type == "chiptune").label("chiptune_count"),
         )
         .outerjoin(FolderItem, FolderItem.folder_id == Folder.id)
         .where(Folder.user_id == user.id)
@@ -67,9 +70,8 @@ async def list_folders(
             name=folder.name,
             created_at=folder.created_at,
             tab_count=tab_count,
-            chiptune_count=chiptune_count,
         )
-        for folder, tab_count, chiptune_count in result
+        for folder, tab_count in result
     ]
 
 
@@ -102,11 +104,11 @@ async def create_folder(
 
 @router.get("/memberships", response_model=dict[str, list[str]])
 async def get_memberships(
-    item_type: str = Query(..., pattern="^(tab|chiptune)$"),
+    item_type: ItemType = "tab",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Map of spotify_track_id → folder ids, for every song I saved in this format."""
+    """Map of spotify_track_id → folder ids, for every song I saved."""
     result = await db.execute(
         select(Track.spotify_id, FolderItem.folder_id)
         .join(Folder, Folder.id == FolderItem.folder_id)
@@ -150,26 +152,22 @@ async def delete_folder(
 @router.get("/{folder_id}", response_model=FolderDetailOut)
 async def get_folder(
     folder_id: str,
-    item_type: str | None = Query(None, pattern="^(tab|chiptune)$"),
+    item_type: ItemType = "tab",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_owned_folder(folder_id, user, db)
 
-    query = (
+    result = await db.execute(
         select(FolderItem)
-        .where(FolderItem.folder_id == folder.id)
+        .where(FolderItem.folder_id == folder.id, FolderItem.item_type == item_type)
         .order_by(FolderItem.added_at.desc())
     )
-    if item_type:
-        query = query.where(FolderItem.item_type == item_type)
-    result = await db.execute(query)
     items = result.scalars().all()
 
     # Resolve each item's latest generation job so the UI can link straight to it
     track_ids = [item.track_id for item in items]
     latest_tab: dict[str, TabGeneration] = {}
-    latest_chip: dict[str, ChiptuneGeneration] = {}
     if track_ids:
         result = await db.execute(
             select(TabGeneration)
@@ -178,17 +176,10 @@ async def get_folder(
         )
         for gen in result.scalars():
             latest_tab.setdefault(gen.track_id, gen)
-        result = await db.execute(
-            select(ChiptuneGeneration)
-            .where(ChiptuneGeneration.track_id.in_(track_ids))
-            .order_by(ChiptuneGeneration.created_at.desc())
-        )
-        for gen in result.scalars():
-            latest_chip.setdefault(gen.track_id, gen)
 
     items_out = []
     for item in items:
-        gen = latest_tab.get(item.track_id) if item.item_type == "tab" else latest_chip.get(item.track_id)
+        gen = latest_tab.get(item.track_id)
         items_out.append(
             FolderItemOut(
                 id=item.id,
@@ -212,6 +203,8 @@ async def add_item(
 ):
     folder = await _get_owned_folder(folder_id, user, db)
 
+    if not is_spotify_id(body.spotify_track_id):
+        raise HTTPException(status_code=404, detail="Track not found — generate it first")
     result = await db.execute(select(Track).where(Track.spotify_id == body.spotify_track_id))
     track = result.scalar_one_or_none()
     if not track:
@@ -243,11 +236,13 @@ async def add_item(
 async def remove_item(
     folder_id: str,
     spotify_track_id: str = Query(...),
-    item_type: str = Query(..., pattern="^(tab|chiptune)$"),
+    item_type: ItemType = "tab",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     folder = await _get_owned_folder(folder_id, user, db)
+    if not is_spotify_id(spotify_track_id):
+        return
 
     result = await db.execute(
         select(FolderItem)

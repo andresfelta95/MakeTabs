@@ -5,8 +5,7 @@ import { exchangeSpotifyCode } from "../api/auth";
 import { errorDetail } from "../api/client";
 import { ME_KEY } from "../hooks/useAuth";
 import { takeSpotifyReturn } from "../lib/safeNext";
-import PixelSprite from "../components/PixelSprite";
-import { SPRITES } from "../lib/sprites";
+import { LoadingPage } from "../components/Layout";
 
 /** Login error codes the backend may send back from the exchange. */
 const KNOWN_ERRORS = new Set(["oauth_failed", "state_invalid", "already_linked", "provider_disabled"]);
@@ -51,10 +50,5 @@ export default function Callback() {
       });
   }, [navigate, queryClient]);
 
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-base" role="status">
-      <PixelSprite sprite={SPRITES.pick} className="h-10 w-10 text-accent pix-bob" />
-      <span className="font-pixel text-[9px] text-secondary">Connecting…</span>
-    </div>
-  );
+  return <LoadingPage label="Connecting" />;
 }

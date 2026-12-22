@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from sqlalchemy import select
 
@@ -131,6 +133,29 @@ async def test_link_google_owned_by_another_user(client, mock_http, idp, outbox)
     assert r.headers["location"].startswith(f"{FRONTEND}/account?error=")
 
 
+@pytest.mark.parametrize("now", ["someone else", "nobody"])
+@pytest.mark.parametrize("provider", ["google", "spotify"])
+async def test_link_only_finishes_for_the_user_who_started_it(client, mock_http, idp, outbox, db, provider, now):
+    await email_sign_in(client, outbox, "first@example.com")
+
+    async def switch():
+        binding = client.cookies.get("__Host-mt_oauth")
+        if now == "nobody":
+            await client.post("/auth/logout")
+        else:
+            await email_sign_in(client, outbox, "second@example.com")
+        # The session decides, even in a browser that still has the binding cookie.
+        client.cookies.set("__Host-mt_oauth", binding, domain="testserver.local", path="/")
+
+    if provider == "google":
+        r = await google_flow(client, mock_http, idp, start="/auth/link/google", between=switch)
+        assert r.headers["location"] == f"{FRONTEND}/login?error=state_invalid"
+    else:
+        r = await spotify_flow(client, mock_http, start="/auth/link/spotify", between=switch)
+        assert r.status_code == 400 and r.json() == {"detail": "State mismatch"}
+    assert (await db.execute(select(AuthIdentity))).first() is None
+
+
 async def test_link_requires_sign_in_and_known_provider(client):
     r = await client.get("/auth/link/google")
     assert r.status_code == 401 and r.json() == {"detail": "auth_required"}
@@ -153,6 +178,13 @@ async def test_cannot_remove_last_sign_in_method(client, mock_http, idp):
     assert r.status_code == 200 and r.json()["providers"] == ["google"]
     r = await client.delete("/auth/identities/google")
     assert r.status_code == 409 and r.json() == {"detail": "last_sign_in_method"}
+
+
+async def test_two_removals_at_once_leave_one_method(client, mock_http, idp):
+    await google_flow(client, mock_http, idp, email="two@example.com")
+    replies = await asyncio.gather(*(client.delete(f"/auth/identities/{m}") for m in ("email", "google")))
+    assert sorted(r.status_code for r in replies) == [200, 409]
+    assert len((await client.get("/auth/me")).json()["providers"]) == 1
 
 
 async def test_spotify_only_user_cannot_unlink_spotify(client, mock_http):

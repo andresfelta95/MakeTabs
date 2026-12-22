@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { Button, IconButton, Modal, TextField, Toggle } from "pixelkit";
 import {
   useAddToFolder,
   useCreateFolder,
@@ -6,154 +7,119 @@ import {
   useMemberships,
   useRemoveFromFolder,
 } from "../hooks/useFolders";
-import type { FolderItemType } from "../types";
-import PixelSprite from "./PixelSprite";
-import { SPRITES } from "../lib/sprites";
 import { useAuth } from "../hooks/useAuth";
+import type { Track } from "../types";
 import { useSignInPrompt } from "./SignInPrompt";
 
-interface SaveToFolderButtonProps {
-  spotifyId: string;
-  itemType: FolderItemType;
-}
-
 /**
- * Bookmark button rendered over a library card. Opens a popover listing the
- * user's folders; clicking a folder toggles this song in/out of it. Folders
- * are account-only, so for a guest the same button opens the SignInPrompt.
+ * Puts a song in folders. Folders belong to an account, so for a guest the
+ * same button opens the sign-in dialog.
  */
-export default function SaveToFolderButton(props: SaveToFolderButtonProps) {
+export default function SaveToFolderButton({ track }: { track: Track }) {
   const { user } = useAuth();
-  return user ? <AccountSaveButton {...props} /> : <GuestSaveButton />;
-}
-
-function GuestSaveButton() {
   const prompt = useSignInPrompt();
-  return (
-    <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <button
-        type="button"
-        onClick={() => prompt.open("folders")}
-        aria-label="Save to folder (sign in required)"
-        title="Sign in to save songs to folders"
-        className="flex h-7 w-7 items-center justify-center bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-      >
-        <PixelSprite sprite={SPRITES.folder} className="h-4 w-4" />
-      </button>
-    </div>
+  return user ? (
+    <AccountSaveButton track={track} />
+  ) : (
+    <IconButton icon="folder" label={`Save ${track.title} to a folder`} onClick={() => prompt.open("folders")} />
   );
 }
 
-function AccountSaveButton({ spotifyId, itemType }: SaveToFolderButtonProps) {
+function AccountSaveButton({ track }: { track: Track }) {
   const [open, setOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-
-  const { data: folders } = useFolders();
-  const { data: memberships } = useMemberships(itemType);
-  const createFolder = useCreateFolder();
-  const addToFolder = useAddToFolder();
-  const removeFromFolder = useRemoveFromFolder();
-
-  const folderIds = memberships?.[spotifyId] ?? [];
-  const isSaved = folderIds.length > 0;
-
-  const toggleFolder = (folderId: string) => {
-    if (folderIds.includes(folderId)) {
-      removeFromFolder.mutate({ folderId, spotifyTrackId: spotifyId, itemType });
-    } else {
-      addToFolder.mutate({ folderId, spotifyTrackId: spotifyId, itemType });
-    }
-  };
-
-  const handleCreate = async () => {
-    const name = newName.trim();
-    if (!name) return;
-    try {
-      const folder = await createFolder.mutateAsync(name);
-      addToFolder.mutate({ folderId: folder.id, spotifyTrackId: spotifyId, itemType });
-      setNewName("");
-    } catch {
-      // duplicate name or limit reached — keep the input so the user can adjust
-    }
-  };
-
+  const { data: memberships } = useMemberships();
+  const saved = memberships?.[track.spotify_id] ?? [];
   return (
-    <div className="relative" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        aria-label={isSaved ? "Saved to folder — edit" : "Save to folder"}
-        title={isSaved ? "Saved — edit folders" : "Save to folder"}
-        className={`flex h-7 w-7 items-center justify-center backdrop-blur-sm transition-colors ${
-          isSaved ? "bg-accent text-on-accent" : "bg-black/50 text-white hover:bg-black/70"
-        }`}
+    <>
+      <IconButton
+        icon="folder"
+        label={saved.length ? `${track.title} is in a folder. Change` : `Save ${track.title} to a folder`}
+        pressed={saved.length > 0}
+        onClick={() => setOpen(true)}
+      />
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Save to a folder"
+        actions={
+          <Button kind="primary" onClick={() => setOpen(false)}>
+            Done
+          </Button>
+        }
       >
-        <PixelSprite sprite={SPRITES.folder} className="h-4 w-4" />
-      </button>
-
-      {open && (
-        <>
-          {/* click-away backdrop */}
-          <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-
-          <div className="absolute left-0 top-9 z-30 w-52 border border-theme bg-elevated p-2 shadow-xl">
-            <span
-              aria-hidden
-              className="absolute left-0 top-0 h-2 w-2 border-l border-t border-accent opacity-70"
-            />
-            <p className="px-2 pb-2 pt-0.5 font-pixel text-[8px] text-secondary">Save to folder</p>
-
-            {(!folders || folders.length === 0) && (
-              <p className="px-2 pb-2 text-xs text-secondary">No folders yet — create one below.</p>
-            )}
-
-            <div className="max-h-44 overflow-y-auto">
-              {folders?.map((folder) => {
-                const active = folderIds.includes(folder.id);
-                return (
-                  <button
-                    key={folder.id}
-                    onClick={() => toggleFolder(folder.id)}
-                    className={`flex w-full items-center justify-between px-2 py-1.5 text-left text-sm transition-colors hover:bg-card-hover ${
-                      active ? "font-semibold text-accent" : "text-primary"
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <PixelSprite sprite={SPRITES.folder} className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{folder.name}</span>
-                    </span>
-                    {active && <CheckIcon />}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-1 flex items-center gap-1 border-t border-theme pt-2">
-              <input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-                placeholder="New folder…"
-                className="min-w-0 flex-1 border border-theme bg-card px-2 py-1 text-xs text-primary placeholder:text-secondary focus:border-accent/60 focus:outline-none"
-              />
-              <button
-                onClick={handleCreate}
-                disabled={!newName.trim() || createFolder.isPending}
-                className="bg-accent px-2 py-1 font-pixel text-[8px] text-on-accent disabled:opacity-40"
-              >
-                Add
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+        <FolderChoice track={track} saved={saved} />
+      </Modal>
+    </>
   );
 }
 
-function CheckIcon() {
+function FolderChoice({ track, saved }: { track: Track; saved: string[] }) {
+  const { data: folders } = useFolders();
+  const createFolder = useCreateFolder();
+  const add = useAddToFolder();
+  const remove = useRemoveFromFolder();
+  const [name, setName] = useState("");
+  const spotifyTrackId = track.spotify_id;
+  // What you just switched shows at once, before the server has answered.
+  const [asked, setAsked] = useState<Record<string, boolean>>({});
+  const change = async (folderId: string, on: boolean) => {
+    setAsked((a) => ({ ...a, [folderId]: on }));
+    try {
+      await (on ? add : remove).mutateAsync({ folderId, spotifyTrackId });
+    } catch {
+      // `failed` below says so, and the switch goes back.
+    } finally {
+      setAsked(({ [folderId]: _, ...rest }) => rest);
+    }
+  };
+  const failed = add.isError || remove.isError;
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || createFolder.isPending) return;
+    try {
+      const folder = await createFolder.mutateAsync(name.trim());
+      setName("");
+      add.mutate({ folderId: folder.id, spotifyTrackId });
+    } catch {
+      // The field says so and keeps the name, so it can be changed.
+    }
+  };
+
   return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-      <polyline points="20 6 9 17 4 12" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <>
+      <p className="pk-dim">{track.title}</p>
+      {folders?.length ? (
+        <div className="folder-choice">
+          {folders.map((folder) => (
+            <Toggle
+              key={folder.id}
+              label={folder.name}
+              checked={asked[folder.id] ?? saved.includes(folder.id)}
+              onChange={(e) => void change(folder.id, e.target.checked)}
+            />
+          ))}
+        </div>
+      ) : (
+        <p>No folders yet. Make the first one:</p>
+      )}
+      {failed && (
+        <p role="alert" className="error-text">
+          Couldn't change that folder. Try again.
+        </p>
+      )}
+      <form className="field-row" onSubmit={(e) => void create(e)}>
+        <TextField
+          label="New folder"
+          value={name}
+          maxLength={100}
+          onChange={(e) => setName(e.target.value)}
+          error={createFolder.isError ? "That didn't work. Is there already a folder with this name?" : undefined}
+        />
+        <Button type="submit" icon="plus" busy={createFolder.isPending} disabled={!name.trim()}>
+          Create
+        </Button>
+      </form>
+    </>
   );
 }

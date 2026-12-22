@@ -88,6 +88,15 @@ async def create_session(db: AsyncSession, user: User, request: Request) -> str:
     return token
 
 
+def _drop_binding_cookie(response: Response) -> None:
+    # Signing in or out ends the OAuth flows this browser had started. Apple's
+    # callback carries no session cookie, so this is what tells it (routes/auth.py).
+    response.delete_cookie(
+        settings.oauth_binding_cookie, path="/", secure=not settings.is_dev, httponly=True,
+        samesite="lax" if settings.is_dev else "none",
+    )
+
+
 def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         settings.session_cookie,
@@ -98,12 +107,14 @@ def set_session_cookie(response: Response, token: str) -> None:
         httponly=True,
         samesite="lax",
     )
+    _drop_binding_cookie(response)
 
 
 def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
         settings.session_cookie, path="/", secure=not settings.is_dev, httponly=True, samesite="lax"
     )
+    _drop_binding_cookie(response)
 
 
 async def revoke_user_sessions(db: AsyncSession, user_id: str, *, except_id: str | None = None) -> int:

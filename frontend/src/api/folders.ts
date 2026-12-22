@@ -1,5 +1,5 @@
 import client from "./client";
-import type { Folder, FolderDetail, FolderItem, FolderItemType, FolderMembershipMap } from "../types";
+import type { Folder, FolderDetail, FolderItem, FolderMembershipMap } from "../types";
 
 export const getFolders = async (): Promise<Folder[]> => {
   const { data } = await client.get<Folder[]>("/folders");
@@ -20,38 +20,25 @@ export const deleteFolder = async (folderId: string): Promise<void> => {
   await client.delete(`/folders/${folderId}`);
 };
 
-export const getFolder = async (folderId: string, itemType?: FolderItemType): Promise<FolderDetail> => {
-  const { data } = await client.get<FolderDetail>(`/folders/${folderId}`, {
-    params: itemType ? { item_type: itemType } : undefined,
-  });
+export const getFolder = async (folderId: string): Promise<FolderDetail> => {
+  const { data } = await client.get<FolderDetail>(`/folders/${folderId}`);
   return data;
 };
 
-export const addToFolder = async (
-  folderId: string,
-  spotifyTrackId: string,
-  itemType: FolderItemType
-): Promise<FolderItem> => {
+export const addToFolder = async (folderId: string, spotifyTrackId: string): Promise<FolderItem> => {
   const { data } = await client.post<FolderItem>(`/folders/${folderId}/items`, {
     spotify_track_id: spotifyTrackId,
-    item_type: itemType,
   });
   return data;
 };
 
-export const removeFromFolder = async (
-  folderId: string,
-  spotifyTrackId: string,
-  itemType: FolderItemType
-): Promise<void> => {
+export const removeFromFolder = async (folderId: string, spotifyTrackId: string): Promise<void> => {
   await client.delete(`/folders/${folderId}/items`, {
-    params: { spotify_track_id: spotifyTrackId, item_type: itemType },
+    params: { spotify_track_id: spotifyTrackId },
   });
 };
 
-export const getMemberships = async (itemType: FolderItemType): Promise<FolderMembershipMap> => {
-  const { data } = await client.get<FolderMembershipMap>("/folders/memberships", {
-    params: { item_type: itemType },
-  });
+export const getMemberships = async (): Promise<FolderMembershipMap> => {
+  const { data } = await client.get<FolderMembershipMap>("/folders/memberships");
   return data;
 };

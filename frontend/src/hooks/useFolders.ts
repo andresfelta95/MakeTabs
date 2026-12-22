@@ -9,7 +9,6 @@ import {
   removeFromFolder,
   renameFolder,
 } from "../api/folders";
-import type { FolderItemType } from "../types";
 
 /** Folders are account-only: pass `enabled={!!user}`. */
 export function useFolders(enabled = true) {
@@ -21,18 +20,18 @@ export function useFolders(enabled = true) {
   });
 }
 
-export function useFolder(folderId: string | null, itemType: FolderItemType) {
+export function useFolder(folderId: string | null) {
   return useQuery({
-    queryKey: ["folder", folderId, itemType],
-    queryFn: () => getFolder(folderId!, itemType),
+    queryKey: ["folder", folderId],
+    queryFn: () => getFolder(folderId!),
     enabled: !!folderId,
   });
 }
 
-export function useMemberships(itemType: FolderItemType, enabled = true) {
+export function useMemberships(enabled = true) {
   return useQuery({
-    queryKey: ["folder-memberships", itemType],
-    queryFn: () => getMemberships(itemType),
+    queryKey: ["folder-memberships"],
+    queryFn: getMemberships,
     enabled,
     staleTime: 30_000,
   });
@@ -40,11 +39,11 @@ export function useMemberships(itemType: FolderItemType, enabled = true) {
 
 function useInvalidateFolders() {
   const queryClient = useQueryClient();
-  return () => {
-    queryClient.invalidateQueries({ queryKey: ["folders"] });
-    queryClient.invalidateQueries({ queryKey: ["folder"] });
-    queryClient.invalidateQueries({ queryKey: ["folder-memberships"] });
-  };
+  // Awaited by the mutations: they stay pending until the page shows the new state.
+  return () =>
+    Promise.all(
+      ["folders", "folder", "folder-memberships"].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))
+    );
 }
 
 export function useCreateFolder() {
@@ -75,10 +74,8 @@ export function useDeleteFolder() {
 export function useAddToFolder() {
   const invalidate = useInvalidateFolders();
   return useMutation({
-    mutationFn: ({
-      folderId, spotifyTrackId, itemType,
-    }: { folderId: string; spotifyTrackId: string; itemType: FolderItemType }) =>
-      addToFolder(folderId, spotifyTrackId, itemType),
+    mutationFn: ({ folderId, spotifyTrackId }: { folderId: string; spotifyTrackId: string }) =>
+      addToFolder(folderId, spotifyTrackId),
     onSuccess: invalidate,
   });
 }
@@ -86,10 +83,8 @@ export function useAddToFolder() {
 export function useRemoveFromFolder() {
   const invalidate = useInvalidateFolders();
   return useMutation({
-    mutationFn: ({
-      folderId, spotifyTrackId, itemType,
-    }: { folderId: string; spotifyTrackId: string; itemType: FolderItemType }) =>
-      removeFromFolder(folderId, spotifyTrackId, itemType),
+    mutationFn: ({ folderId, spotifyTrackId }: { folderId: string; spotifyTrackId: string }) =>
+      removeFromFolder(folderId, spotifyTrackId),
     onSuccess: invalidate,
   });
 }

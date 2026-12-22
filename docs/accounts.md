@@ -1,17 +1,13 @@
 # Accounts & guest mode — design and contract
 
-Status: **in build** (2026-12-08). Branch `feat/accounts`.
-
-This file is the contract between three workstreams (backend auth, backend
-access/catalog, frontend). If you need to change an interface below, change
-this file in the same commit and say so in your report.
+Live since 2026-12. This file is the contract between the backend and the
+frontend: change an interface below and this file in the same commit.
 
 ## Goals
 
 1. **Guests** can open the site without signing in and **play what already
-   exists**: browse the tab and 16-bit libraries, open any finished tab or
-   chiptune, play it, download its audio. Guests **cannot request** new tabs or
-   chiptunes, search Spotify, or use folders. Every "generate" action shows a
+   exists**: browse the tab library, open any finished tab, play it, download
+   it. Guests **cannot request** new tabs, search Spotify, or use folders. Every "generate" action shows a
    sign-in prompt instead.
 2. **Accounts** through four doors, all landing on the same `users` row:
    - **Email, passwordless**: enter an email, get a 6-digit code and a magic
@@ -27,8 +23,7 @@ this file in the same commit and say so in your report.
 4. **Post-quantum posture** (see the section below).
 
 Why this matters beyond guests: Spotify apps in development mode only let a
-small allow-list of Spotify users sign in, so today almost nobody *can* log in.
-Email and Google remove that ceiling.
+small allow-list of Spotify users sign in. Email and Google remove that ceiling.
 
 ## Post-quantum posture
 
@@ -50,7 +45,7 @@ Honest limits: Google and Apple sign their ID tokens with RS256 / ES256. We
 verify those signatures (we can't change them) and fetch the keys over PQ TLS.
 Passkeys/WebAuthn are still ECDSA-only industry-wide, so they're out of scope.
 
-## Data model (owner: backend-auth)
+## Data model
 
 - `users`: `spotify_id`, `access_token_enc`, `refresh_token_enc`,
   `token_expires_at` become **nullable**. Add `email_normalized` (unique,
@@ -80,13 +75,16 @@ Passkeys/WebAuthn are still ECDSA-only industry-wide, so they're out of scope.
   `user_agent`, `created_at`. Also the source for rate limiting.
 
 Account linking rule: a provider identity links to an existing user **only**
-by a **verified** email (`email_verified` true from Google/Apple, or a
-completed email login). Spotify does not assert verified emails, so Spotify
+by a **verified** email: a completed email login, or `email_verified` from
+Google/Apple for an address they run themselves (Google: gmail.com or a
+Workspace account; Apple: icloud.com, me.com, mac.com, Hide My Email). With
+any other address, sign in by email first and link the provider from the
+account page. Spotify does not assert verified emails, so Spotify
 never auto-links; it links explicitly from the account page.
 
 ## Backend interface (Python)
 
-`app/auth/deps.py` — owner: backend-auth; everyone else only imports:
+`app/auth/deps.py`; everything else only imports it:
 
 ```python
 async def get_optional_user(request, db) -> User | None   # never raises
@@ -98,7 +96,7 @@ async def require_spotify_user(request, db) -> User       # 401 as above; 403 {"
 
 ## HTTP API (paths as the backend sees them; the browser prefixes `/api`)
 
-### Auth (owner: backend-auth)
+### Auth
 
 | Method & path | Who | Notes |
 |---|---|---|
@@ -112,13 +110,13 @@ async def require_spotify_user(request, db) -> User       # 401 as above; 403 {"
 | `POST /auth/apple/callback` | Apple | form_post; same redirect behaviour as Google (303) |
 | `GET /auth/login` (alias `/auth/spotify/login`) `?next=&link=1` | any | 302 to Spotify (existing flow, state now server-side) |
 | `POST /auth/exchange` `{code, state}` | frontend `/callback` | unchanged contract; returns `MeOut` |
-| `POST /auth/logout` | user | revokes current session. (`GET` kept one release for old clients) |
+| `POST /auth/logout` | user | revokes current session. |
 | `GET /auth/sessions` | user | `[{id, created_at, last_seen_at, user_agent, current}]` |
 | `DELETE /auth/sessions/{id}` | user | revoke one |
 | `POST /auth/sessions/revoke-others` | user | sign out everywhere else |
 | `GET /auth/link/{provider}` | user | starts OAuth with `link_user_id` set (google/apple/spotify) |
 | `DELETE /auth/identities/{provider}` | user | 409 `{"detail": "last_sign_in_method"}` if it's the only way in |
-| `DELETE /auth/account` | user | deletes the user, identities, sessions, folders and request history (generated tabs/chiptunes stay — they're shared catalog) |
+| `DELETE /auth/account` | user | deletes the user, identities, sessions, folders and request history (generated tabs stay — they're shared catalog) |
 
 `MeOut`:
 
@@ -139,7 +137,7 @@ Login error codes (`/login?error=`): `oauth_failed`, `state_invalid`,
 `email_unverified`, `already_linked`, `provider_disabled`. When the flow had a
 `next`, it is appended: `/login?error=…&next=%2Fpath`.
 
-Response details (backend-auth, refined during build):
+Response details:
 
 - `POST /auth/email/start`: 202 `{"sent": true}`; 422 for a malformed email;
   429 when rate limited; 404 when email sign-in is off (production without
@@ -160,23 +158,22 @@ Response details (backend-auth, refined during build):
 - `DELETE /auth/identities/{provider}`: `provider` may also be `email`
   (clears the verified email as a sign-in method). 200 `MeOut`; 404
   `{"detail": "not_linked"}`; 409 `last_sign_in_method`.
-- `POST /auth/logout` (and `GET`): 200 `{"message": "Logged out"}`, cookie cleared.
+- `POST /auth/logout`: 200 `{"message": "Logged out"}`, cookie cleared.
 - `DELETE /auth/sessions/{id}`: 204; 404 `{"detail": "not_found"}` for an
   unknown/foreign/already-revoked id. Revoking the current one clears the cookie.
 - `POST /auth/sessions/revoke-others`: 200 `{"revoked": <count>}`.
 - `DELETE /auth/account`: 204, cookie cleared. Audit events are kept with
   `user_id` set to null.
 
-### Access rules (owner: backend-access)
+### Access rules
 
 | Endpoint | Guest | Account | Spotify linked |
 |---|---|---|---|
 | `GET /catalog/tabs?q=&limit=&offset=` → `{items: TabJobOut[], total}` | ✅ | ✅ | ✅ |
-| `GET /catalog/chiptunes?q=&limit=&offset=` → `{items: ChiptuneJobOut[], total}` | ✅ | ✅ | ✅ |
-| `GET /tabs/{id}`, `GET /tabs/{id}/audio`, `GET /chiptune/{id}` | ✅ | ✅ | ✅ |
+| `GET /tabs/{id}`, `GET /tabs/{id}/audio` | ✅ | ✅ | ✅ |
 | `GET /tabs/statuses?ids=` (first 100 distinct ids) | ✅ | ✅ | ✅ |
-| `POST /tabs/generate`, `POST /chiptune/generate` | 401 | ✅ (limit below) | ✅ (limit below) |
-| `GET /tabs/history`, `GET /chiptune/history` | 401 | ✅ | ✅ |
+| `POST /tabs/generate` | 401 | ✅ (limit below) | ✅ (limit below) |
+| `GET /tabs/history` | 401 | ✅ | ✅ |
 | `GET /tabs/track/{spotify_id}` | 401 | ✅ | ✅ |
 | `/folders/*` | 401 | ✅ | ✅ |
 | `GET /spotify/search`, `GET /spotify/tracks/{id}` | 401 | ✅ (app token) | ✅ |
@@ -189,13 +186,12 @@ latest done generation), newest first (by `completed_at`, falling back to
 `created_at`). `q` (≤ 100 chars) is a case-insensitive substring match on
 track title or artist; `%` and `_` are literal. `limit` 1–100 (default 30),
 `offset` ≥ 0; `total` counts all matching tracks. Items have the
-`TabJobOut` / `ChiptuneJobOut` shape, but the heavy fields are trimmed:
-`tab_data`, `chiptune_data` and `error` are always `null` in catalog items
-(library cards only read `job_id`, `status`, `current_step`, `track`). Fetch
-`GET /tabs/{id}` / `GET /chiptune/{id}` for the full payload.
+`TabJobOut` shape, but `tab_data` and `error` are always `null` (library cards
+only read `job_id`, `status`, `current_step`, `track`). Fetch `GET /tabs/{id}`
+for the full payload.
 
 **Spotify tokens.** Search and track lookups (including the track fetch
-inside `POST /…/generate`) use the user's own token when Spotify is linked,
+inside `POST /tabs/generate`) use the user's own token when Spotify is linked,
 and the **client-credentials** app token otherwise
 (`app/services/spotify_app_client.py`: cached in-process until ~60 s before
 expiry, one fetch at a time behind an asyncio lock). If a linked user's token
@@ -211,15 +207,14 @@ answer 403 `spotify_not_linked` (reconnect). Spotify errors map to:
 | Bad app credentials, Spotify 5xx, network error | 502 `{"detail": "spotify_unavailable"}` |
 
 **Generation limit.** Each account may *start* at most **20 new pipeline
-jobs per rolling hour**, tabs and chiptunes combined (env
-`GENERATION_LIMIT_PER_HOUR` overrides). Exceeding it → 429
+jobs per rolling hour** (env `GENERATION_LIMIT_PER_HOUR` overrides). Exceeding it → 429
 `{"detail": "generation_rate_limited"}`. Only requests that create a new
 generation count (new track, failed, stale algorithm, `force`); requests
 served from an existing generation are never counted or blocked. A request
-counts when it is the first `user_*_requests` row for its generation. The
+counts when it is the first `user_tab_requests` row for its generation. The
 check runs before any Spotify call.
 
-## Cookies, CSRF, rate limits (owner: backend-auth)
+## Cookies, CSRF, rate limits
 
 - Session cookie `__Host-mt_session` (dev over http: `mt_session`):
   `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`. New token on every sign-in.
@@ -233,7 +228,7 @@ check runs before any Spotify call.
 - Email via the Resend HTTP API (`RESEND_API_KEY`, `EMAIL_FROM`). Without a
   key in development, log the code instead of sending.
 
-## Frontend (owner: web)
+## Frontend
 
 - No route requires auth except `/account`. `useAuth()` exposes
   `{user, isGuest, isLoading, hasSpotify}`.
@@ -242,10 +237,9 @@ check runs before any Spotify call.
   code entry (6 boxes, paste-friendly) with "or click the link we sent".
   Reads `?next=` and `?error=`.
 - `/auth/email?token=…`: verifies the magic link, then goes to `next`.
-- Guest landing: catalog search over the libraries + a clear "sign in to
-  request any song" call to action. Signed-in landing: as today (Spotify
-  search; playlists only when `hasSpotify`, otherwise a "Connect Spotify"
-  card).
+- Guest landing: search over the library, plus a "Sign in to ask" call for
+  songs it doesn't have. Signed-in landing: Spotify search, plus playlists when
+  `hasSpotify`, otherwise a "Connect Spotify" card.
 - Every generate/save-to-folder control, for guests, opens one shared
   `SignInPrompt` dialog (accessible: focus trap, Esc, labelled) that sends
   them to `/login?next=<current path>`.
@@ -254,7 +248,7 @@ check runs before any Spotify call.
 - 401 `auth_required` from any call → open `SignInPrompt`; 403
   `spotify_not_linked` → "Connect Spotify" prompt.
 - Security headers in `frontend/nginx.conf`: CSP, HSTS, `nosniff`,
-  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `Referrer-Policy: strict-origin`, `Permissions-Policy`,
   `frame-ancestors 'none'`.
 
 What the frontend assumes of the backend (refinements, as built):
@@ -284,7 +278,7 @@ What the frontend assumes of the backend (refinements, as built):
 
 ## Configuration
 
-New env (`/home/server_pc/docker/maketabs.env`):
+Env, from a file outside this repo (all settings: `backend/.env.example`):
 
 ```
 ENCRYPTION_KEY_V2=        # 32 random bytes, base64 (AES-256-GCM)

@@ -43,7 +43,7 @@ class FakeIdP:
 async def email_sign_in(client: httpx.AsyncClient, outbox, email: str) -> dict:
     r = await client.post("/auth/email/start", json={"email": email})
     assert r.status_code == 202, r.text
-    code = outbox.last_for(email.strip())["code"]
+    code = outbox.last_for(email.strip().lower())["code"]
     r = await client.post("/auth/email/verify", json={"email": email, "code": code})
     assert r.status_code == 200, r.text
     return r.json()
@@ -64,8 +64,13 @@ async def google_flow(
     nonce: str | None = None,
     signing_key=None,
     name: str | None = "Ana Google",
+    hd: str | None = "example.com",
+    between=None,
 ) -> httpx.Response:
-    """Start a Google sign-in, have the fake IdP issue an ID token, and hit the callback."""
+    """Start a Google sign-in, have the fake IdP issue an ID token, and hit the callback.
+
+    The account is a Workspace one unless `hd` is None; `between` runs before the callback.
+    """
     params = {"next": next} if next else {}
     r = await client.get(start, params=params)
     assert r.status_code == 302, r.text
@@ -78,10 +83,13 @@ async def google_flow(
         email=email,
         email_verified=email_verified,
         name=name,
+        hd=hd,
         signing_key=signing_key,
     )
     mock_http.post(oidc.GOOGLE_TOKEN_URL).mock(return_value=httpx.Response(200, json={"id_token": token}))
     mock_http.get(oidc.GOOGLE_JWKS_URL).mock(return_value=httpx.Response(200, json=idp.jwks()))
+    if between:
+        await between()
     return await client.get("/auth/google/callback", params={"code": "auth-code", "state": q["state"]})
 
 
@@ -94,6 +102,7 @@ async def spotify_flow(
     spotify_id: str = "spotify-user-1",
     email: str | None = "ana@example.com",
     display_name: str = "Ana Spotify",
+    between=None,
 ) -> httpx.Response:
     r = await client.get(start, params=params or {})
     assert r.status_code == 302, r.text
@@ -106,4 +115,6 @@ async def spotify_flow(
     mock_http.get(SPOTIFY_ME_URL).mock(
         return_value=httpx.Response(200, json={"id": spotify_id, "email": email, "display_name": display_name})
     )
+    if between:
+        await between()
     return await client.post("/auth/exchange", json={"code": "sp-code", "state": state})

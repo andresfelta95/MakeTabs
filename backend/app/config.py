@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     spotify_client_id: str
     spotify_client_secret: str
     spotify_redirect_uri: str = "http://localhost:8000/auth/callback"
+    # False on a preview deployment: Spotify only redirects to the registered (live)
+    # address. Searching uses the app's own token and keeps working.
+    spotify_login: bool = True
 
     # Legacy Starlette cookie-session settings. Unused since sessions moved
     # server-side; kept optional so existing env files keep loading.
@@ -46,7 +49,12 @@ class Settings(BaseSettings):
 
     # App
     frontend_url: str = "http://localhost:5173"
-    environment: str = "development"
+    # Production unless told otherwise: development mode (http cookies, sign-in
+    # codes in the log) has to be asked for with ENVIRONMENT=development.
+    environment: str = "production"
+    # Preview deployments: comma-separated emails. When set, any other account is
+    # treated as a guest (it can browse, not generate). Empty = everyone.
+    allowed_emails: str = ""
 
     # Lyrics
     genius_access_token: str | None = None
@@ -54,6 +62,10 @@ class Settings(BaseSettings):
     @property
     def is_dev(self) -> bool:
         return self.environment == "development"
+
+    def email_allowed(self, email: str | None) -> bool:
+        allowed = {e.strip().lower() for e in self.allowed_emails.split(",") if e.strip()}
+        return not allowed or (email or "") in allowed
 
     # --- derived auth settings ---
 
@@ -82,7 +94,7 @@ class Settings(BaseSettings):
 
     @property
     def spotify_enabled(self) -> bool:
-        return bool(self.spotify_client_id and self.spotify_client_secret)
+        return self.spotify_login and bool(self.spotify_client_id and self.spotify_client_secret)
 
     @property
     def email_enabled(self) -> bool:

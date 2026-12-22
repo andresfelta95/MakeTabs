@@ -10,7 +10,7 @@ from httpx import Response
 from app.services import spotify_app_client
 from app.services.spotify_app_client import SpotifyAppClient, app_token
 
-from .helpers import APP_TOKEN, USER_REFRESHED, bearer_tokens, login, make_user, spotify_track_json
+from .helpers import APP_TOKEN, USER_REFRESHED, bearer_tokens, login, make_user, spotify_track_json, track_id
 
 pytestmark = pytest.mark.asyncio
 
@@ -108,7 +108,7 @@ async def test_bad_client_credentials_are_a_502(client, db, spotify):
     spotify.routes["token"].mock(return_value=Response(400, json={"error": "invalid_client"}))
     login(client, await make_user(db, "account"))
 
-    response = await client.get("/spotify/tracks/abc")
+    response = await client.get("/spotify/tracks/" + track_id("abc"))
 
     assert response.status_code == 502
     assert response.json() == {"detail": "spotify_unavailable"}
@@ -118,8 +118,8 @@ async def test_unknown_track_is_404(client, db, spotify):
     spotify.routes["track"].mock(return_value=Response(400, json={"error": {"message": "invalid id"}}))
     login(client, await make_user(db, "account"))
 
-    assert (await client.get("/spotify/tracks/bogus")).json() == {"detail": "spotify_track_not_found"}
-    response = await client.post("/tabs/generate", json={"spotify_track_id": "bogus"})
+    assert (await client.get("/spotify/tracks/" + track_id("bogus"))).json() == {"detail": "spotify_track_not_found"}
+    response = await client.post("/tabs/generate", json={"spotify_track_id": track_id("bogus")})
     assert response.status_code == 404
 
 
@@ -129,7 +129,7 @@ async def test_linked_user_with_expired_token_refreshes_it(client, db, spotify):
     await db.commit()
     login(client, user)
 
-    assert (await client.get("/spotify/tracks/abc")).status_code == 200
+    assert (await client.get("/spotify/tracks/" + track_id("abc"))).status_code == 200
     assert bearer_tokens(spotify.routes["track"]) == [f"Bearer {USER_REFRESHED}"]
     assert b"grant_type=refresh_token" in spotify.routes["token"].calls[0].request.content
 
@@ -147,7 +147,7 @@ async def test_linked_user_with_revoked_token_falls_back_to_app_token(client, db
     ))
     login(client, await make_user(db, "spotify"))
 
-    response = await client.get("/spotify/tracks/abc")
+    response = await client.get("/spotify/tracks/" + track_id("abc"))
 
     assert response.status_code == 200
     assert bearer_tokens(spotify.routes["track"])[-1] == f"Bearer {APP_TOKEN}"
@@ -167,10 +167,10 @@ async def test_revoked_link_on_playlists_reads_as_not_linked(client, db, spotify
 async def test_account_generate_uses_app_token_for_unknown_track(client, db, pipeline, spotify):
     login(client, await make_user(db, "account"))
 
-    response = await client.post("/tabs/generate", json={"spotify_track_id": "newtrack"})
+    response = await client.post("/tabs/generate", json={"spotify_track_id": track_id("newtrack")})
 
     assert response.status_code == 200
-    assert response.json()["track"]["spotify_id"] == "newtrack"
+    assert response.json()["track"]["spotify_id"] == track_id("newtrack")
     assert bearer_tokens(spotify.routes["track"]) == [f"Bearer {APP_TOKEN}"]
     assert pipeline == [("tab", response.json()["job_id"])]
 
