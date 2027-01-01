@@ -39,6 +39,7 @@ export default function Layout({ title, narrow, children }: LayoutProps) {
         <p>
           Want an 8-bit version? <a href={EIGHTBITIFY_URL}>Try 8bitify</a>
         </p>
+        <p>© 2027 Andres Tangarife</p>
       </footer>
       <SettingsDialog open={settings} onClose={() => setSettings(false)} />
     </>
